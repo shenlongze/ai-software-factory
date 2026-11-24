@@ -37,10 +37,15 @@
 `identity` · `organization` · `work` · `resource` · `execution` · `governance` ·
 `learning` · `conversation` · `scheduling` · `events` · `errors` · `llm` · `entity`
 
-**服务域（`services/`，11）**
+**服务域（`services/`，12）**
 
-`conversation` · `delivery` · `execution` · `governance` · `learning` · `metrics` ·
+`conversation` · `delivery` · `execution` · `foundation` · `governance` · `learning` · `metrics` ·
 `operations` · `organization` · `resource` · `validation` · `work`
+
+> 2026-11-23 新增 `foundation`（基础生命周期域）—— Foundation P0 F-1：
+> 「安装 / 初始化 / 诊断 / 修复 / 卸载」是系统自身的生命周期，与业务域正交。
+> 当前只落地 **Doctor（只读诊断）**；Repair / Reset / Uninstall 尚未实现，
+> 且必须保持独立命令，不得混入 Doctor。
 
 > 2026-09-15 新增 `delivery`（交付域）—— Founder 裁决 **B+C**:
 > 「发布 / 交付 / 回滚 / 产出物」是 8 环里的独立一环（交付环），命令域清单里也有它

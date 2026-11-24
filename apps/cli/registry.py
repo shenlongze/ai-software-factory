@@ -60,7 +60,14 @@ FACTORY_CLI: dict[str, tuple[str, ...]] = {
     # 平台: 基座（初始化 / 配置 / 诊断 / 服务 / LLM 面 / 上下文 / RAG / 更新 / 帮助）。
     "platform": ("init", "config", "doctor", "start", "stop", "status", "service",
                  "llm", "provider", "router", "update", "help", "demo", "sync",
-                 "git", "create", "rag", "context", "context-rank"),
+                 "git", "create", "rag", "context", "context-rank",
+                 # ★ 2026-11-23 (F-2): repair = Factory 自身安全修复
+                 #   （与 doctor 同属 Foundation 基础生命周期面；Repair ≠ Reset ≠ Uninstall）
+                 "repair",
+                 # ★ 2026-11-23 (F-3): uninstall = 安全卸载程序（默认保留 ~/.factory）
+                 "uninstall",
+                 # ★ 2026-11-23 (F-4): stop/restart = 服务生命周期（与 start 同域）
+                 "stop", "restart"),
 }
 
 #: 新 CLI（`ai_factory_os/api/cli/`, **真顶层 24 个** —— 子命令不在此列）→ 域。
@@ -86,7 +93,15 @@ API_CLI: dict[str, tuple[str, ...]] = {
                  "create", "history", "plugin", "update",
                  # ★ 2026-09-22（R23 报红 10 个未登记, 其中 `serve` 是新增发布命令时**我漏登记了** ✗）:
                  #   help=帮助中心 · serve=起 API+界面 · llm=LLM 面 · discover=环境扫描
-                 "help", "serve", "llm", "discover"),
+                 "help", "serve", "llm", "discover", "doctor",
+                 # ★ 2026-11-21: model = Model 管理（与 provider 同属 LLM 管理面）
+                 "model",
+                 # ★ 2026-11-23 (F-2): repair = Factory 自身安全修复（Foundation 面）
+                 "repair",
+                 # ★ 2026-11-23 (F-3): uninstall = 安全卸载程序
+                 "uninstall",
+                 # ★ 2026-11-23 (F-4): stop/restart = 服务生命周期
+                 "stop", "restart"),
 }
 
 #: 两套 CLI **同名**的命令 —— 合并时必须**逐一裁决**, 不能按名字简单合并。

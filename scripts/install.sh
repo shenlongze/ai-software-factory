@@ -39,11 +39,51 @@ while [[ $# -gt 0 ]]; do
 done
 
 PYTHON="${PYTHON:-}"
-VERSION="1.1.15"
+
+# ---- 版本事实源：pyproject.toml [project].version（唯一权威） ----
+# ★ 2026-11-23（F-5）: 原实现硬编码 `VERSION="1.1.15"`，而 pyproject 已是 1.4.0
+#   ⇒ 安装横幅与实际安装的包版本长期不符，且发版时要手工同步第四处（易漏）。
+#   现在改为**从唯一事实源读取**；读不到就明确报错，**不得**退回任何过时默认值
+#   （静默退回会让用户以为装的是那个版本，比报错更危险）。
+_pyproject_version() {
+  local pp="$1"
+  [[ -f "$pp" ]] || return 1
+  "$PYTHON" - "$pp" <<'PY'
+import re
+import sys
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11（本脚本要求 >=3.12，仅作兜底）
+    tomllib = None
+
+path = sys.argv[1]
+try:
+    if tomllib is not None:
+        with open(path, "rb") as fh:
+            data = tomllib.load(fh)
+        ver = (data.get("project") or {}).get("version") or ""
+    else:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        m = re.search(r'(?ms)^\[project\].*?^version\s*=\s*"([^"]+)"', text)
+        ver = m.group(1) if m else ""
+except Exception as exc:  # noqa: BLE001
+    sys.stderr.write(f"  ✗ 读取 pyproject.toml 失败: {type(exc).__name__}: {exc}\n")
+    sys.exit(1)
+
+if not ver:
+    sys.stderr.write("  ✗ pyproject.toml 中未找到 [project].version\n")
+    sys.exit(1)
+print(ver)
+PY
+}
 
 echo "══════════════════════════════════════════════"
-echo "  AI Software Factory 一键安装 v$VERSION"
+echo "  AI Software Factory 一键安装"
 echo "══════════════════════════════════════════════"
+
+# Python 检查提前到版本读取之前（读 pyproject 需要 Python）
 
 # ---- 0. Python 检查 (自动找 ≥3.12) ----
 echo "[1/6] 检查 Python ..."
@@ -63,6 +103,22 @@ if ! $PYTHON -c "import sys; assert sys.version_info >= (3, 12)" 2>/dev/null; th
 fi
 echo "  ✓ $($PYTHON --version)"
 
+# ---- 版本读取（必须在 Python 就绪之后；SRC_ROOT 稍后计算，这里先探测） ----
+SCRIPT_DIR_EARLY="$(cd "$(dirname "$0")" && pwd)"
+SRC_ROOT_EARLY="$(cd "$SCRIPT_DIR_EARLY/.." && pwd)"
+
+# 只在"源码安装"场景需要版本（--wheel 时以 wheel 自身元数据为准）
+if [[ -z "$WHEEL" ]]; then
+  if ! VERSION="$(_pyproject_version "$SRC_ROOT_EARLY/pyproject.toml")"; then
+    echo ""
+    echo "  ✗ 无法确定安装版本 — 已中止"
+    echo "    版本唯一事实源: $SRC_ROOT_EARLY/pyproject.toml 的 [project].version"
+    echo "    请修复该文件，或用 ./install.sh --wheel <已构建的 .whl> 指定安装包"
+    exit 1
+  fi
+  echo "  ✓ 版本 (来自 pyproject.toml): v$VERSION"
+fi
+
 # ---- 1. 准备 wheel ----
 echo "[2/6] 准备安装包 ..."
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -80,7 +136,7 @@ elif [[ -f "$SRC_ROOT/pyproject.toml" ]]; then
   echo "  构建完成: $(basename "$WHEEL_PATH")"
 else
   echo "  ✗ 未指定 --wheel 且当前目录不是源码仓库"
-  echo "    用法: ./install.sh --wheel ai_software_factory-$VERSION-py3-none-any.whl"
+  echo "    用法: ./install.sh --wheel <ai_software_factory-*.whl>"
   exit 1
 fi
 
@@ -99,6 +155,29 @@ fi
 echo "[4/6] 验证安装 ..."
 "$INSTALL_DIR/bin/factory" --version
 
+# ★ 2026-11-23（F-5）: 校验"实际装入包的版本"与"事实源版本"一致。
+#   不一致说明 wheel 与 pyproject 脱节（例如用了旧 wheel）⇒ 明确报错，
+#   不静默放过（那正是本次要消灭的问题形态）。
+# ★ 用 -I（隔离模式）+ 切到中立目录，避免 cwd 里的 *.egg-info 抢答版本。
+#   实测踩到：在源码目录里跑时，cwd 的 ai_software_factory.egg-info 会覆盖
+#   已安装 wheel 的 dist-info，读到一个**并非实际装入**的版本（误报不一致）。
+INSTALLED_VERSION="$(cd / && "$INSTALL_DIR/bin/python" -I -c \
+  'from importlib.metadata import version; print(version("ai-software-factory"))' 2>/dev/null || echo "")"
+if [[ -z "$INSTALLED_VERSION" ]]; then
+  echo "  ✗ 无法读取已安装包的版本元数据 — 安装可能不完整"
+  exit 1
+fi
+if [[ -z "$WHEEL" && -n "${VERSION:-}" && "$INSTALLED_VERSION" != "$VERSION" ]]; then
+  echo "  ✗ 版本不一致: 事实源(pyproject)=$VERSION / 实际装入=$INSTALLED_VERSION"
+  echo "    wheel 与源码版本脱节（是否用了缓存的旧 wheel？）"
+  exit 1
+fi
+if [[ -z "$WHEEL" ]]; then
+  echo "  ✓ 已安装版本: v$INSTALLED_VERSION (与 pyproject 事实源一致)"
+else
+  echo "  ✓ 已安装版本: v$INSTALLED_VERSION (来自指定 wheel)"
+fi
+
 # ---- 4. PATH 提示 ----
 echo "[5/6] PATH 配置提示"
 if command -v factory >/dev/null 2>&1; then
@@ -115,25 +194,40 @@ fi
 
 # ---- 5. 初始化 / 部署 ----
 if [[ "$DO_INIT" == "1" || "$DO_DEPLOY" == "1" ]]; then
-  echo "[6/6] 初始化 LLM 配置 ..."
-  INIT_ARGS=""
-  [[ -n "$PROVIDER" ]] && INIT_ARGS="$INIT_ARGS --provider $PROVIDER"
-  [[ -n "$DATA_DIR" ]] && export DATA_DIR="$DATA_DIR"
+  echo "[6/6] 初始化 ..."
+  # ★ P0 修复: 数据根只有一个真入口 = `factory --root <dir>`。
+  #   原脚本用 DATA_DIR= 环境变量, 但 factory 不认它 (只有 infra/llm/trace.py 认
+  #   FACTORY_DATA_DIR/DATA_DIR, 那是 LLM 留痕单点, 不是数据根) ⇒ 用户以为换了目录,
+  #   实际全写进 ~/.factory。现统一成 --root, 且未指定时不传 (用默认 ~/.factory)。
+  ROOT_ARGS=()
+  [[ -n "$DATA_DIR" ]] && ROOT_ARGS=(--root "$DATA_DIR")
+  INIT_ARGS=()
+  [[ -n "$PROVIDER" ]] && INIT_ARGS=(--provider "$PROVIDER")
   if [[ "$DO_DEPLOY" == "1" ]]; then
-    # 全自动部署: init (非交互) + start + health
-    DATA_DIR="${DATA_DIR:-$HOME/.factory}" "$INSTALL_DIR/bin/factory" init --non-interactive $INIT_ARGS 2>&1 | tail -3 || \
-      { echo "  ⚠️ init 非交互跳过 (无 API Key 时请手动: $INSTALL_DIR/bin/factory init)"; }
-    DATA_DIR="${DATA_DIR:-$HOME/.factory}" "$INSTALL_DIR/bin/factory" start --no-browser >/dev/null 2>&1 &
-    sleep 4
+    # 全自动部署: init (非交互) + start --serve + 健康检查
+    "$INSTALL_DIR/bin/factory" "${ROOT_ARGS[@]}" init --non-interactive "${INIT_ARGS[@]}" 2>&1 | tail -3 || \
+      { echo "  ⚠️ init 失败 (可手动重试: $INSTALL_DIR/bin/factory init)"; }
     PORT="${PORT:-8011}"
-    for _ in $(seq 1 10); do
-      H=$(curl -s -m 2 "http://127.0.0.1:$PORT/health" 2>/dev/null) && break
+    # ★ 真入口是 `start --serve`（原来写的 `start --no-browser` 不存在, argparse 直接报错,
+    #   服务从未真正起来）。这里显式 --serve 并带端口。
+    "$INSTALL_DIR/bin/factory" "${ROOT_ARGS[@]}" start --serve --no-browser --port "$PORT" >/tmp/factory-serve.log 2>&1 &
+    SERVE_PID=$!
+    echo "  服务 PID: $SERVE_PID (日志: /tmp/factory-serve.log)"
+    H=""
+    for _ in $(seq 1 15); do
+      # ★ 健康端点是 /api/health（原来是 /health, 永远 404 ⇒ 健康检查形同虚设）
+      H=$(curl -s -m 2 "http://127.0.0.1:$PORT/api/health" 2>/dev/null) || true
+      [[ -n "$H" ]] && break
       sleep 1
     done
-    echo "  ✓ 健康检查: ${H:-服务启动中 (稍后: $INSTALL_DIR/bin/factory status / curl /health)}"
-    echo "  ➜ 服务已后台运行, 管理命令: $INSTALL_DIR/bin/factory stop / status / start"
+    if [[ -n "$H" ]]; then
+      echo "  ✓ 健康检查: $H"
+    else
+      echo "  ✗ 健康检查失败 — 看 /tmp/factory-serve.log（端口 $PORT 是否被占用？）"
+    fi
+    echo "  ➜ 停止服务: kill $SERVE_PID"
   else
-    "$INSTALL_DIR/bin/factory" init $INIT_ARGS 2>&1 | tail -5
+    "$INSTALL_DIR/bin/factory" "${ROOT_ARGS[@]}" init "${INIT_ARGS[@]}" 2>&1 | tail -5
   fi
 fi
 

@@ -650,23 +650,139 @@ class UninstallService:
         return out
 
 
+def _read_argv(pid: int) -> list[str]:
+    """读 /proc/<pid>/cmdline 的**原始 argv 分段**（保留 NUL 边界）。
+
+    与 lifecycle._read_cmdline 的区别：那个把 NUL 换成空格，会丢失
+    "可执行文件"与"参数"的边界，无法区分「程序本身是 factory」和
+    「某个路径/参数里碰巧含 factory」。身份判定必须看边界。
+    """
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
+    if not raw:
+        return []
+    parts = raw.split(b"\x00")
+    return [p.decode(errors="ignore") for p in parts if p]
+
+
+def _realpath(p: str) -> str:
+    try:
+        return str(Path(p).resolve())
+    except OSError:
+        return p
+
+
+#: Factory 服务 CLI / API 的真实入口判定（按**可执行文件路径**，不看整条命令行）
+def _is_factory_service_argv(argv: list[str]) -> bool:
+    """★ 判定 argv 是否是一个**正在运行的 Factory 服务进程**。
+
+    安全原则：宁可漏判（返回 False → 卸载继续，反正不 kill 任何进程），
+    也不误判（把 Codex/pytest/编辑器当成服务，阻断合法卸载）。
+
+    判定条件（全部满足才算 Factory 服务）：
+      1. argv 至少两段；
+      2. **可执行文件本身**是 factory（`.../bin/factory` 或 `factory`），
+         或者是 python 解释器；
+      3. 子命令是 `serve` / `start`（`factory serve` / `factory start --serve`）；
+      4. 不把自己（当前进程及其祖先进程链）算进去 —— 调用方处理。
+
+    反例（必须判 False）：
+      · `bwrap ... --sandbox-policy-cwd /home/shenl/projects/AI_factory_OS/... pytest`
+        → argv[0] 是 bwrap，不是 factory ⇒ False
+      · `vim /home/x/ai-software-factory/README.md`
+        → argv[0] 是 vim ⇒ False
+      · `python -m pytest scripts/test_f3_factory_uninstall.py -k start`
+        → argv[0] 是 python，但 argv[1:] 不是 factory 入口 ⇒ False
+    """
+    if len(argv) < 2:
+        return False
+
+    exe = _realpath(argv[0])
+    exe_name = Path(exe).name
+
+    # 情形 A：直接执行 factory 可执行文件（/path/to/bin/factory serve ...）
+    if exe_name == "factory":
+        return argv[1] in ("serve", "start")
+
+    # 情形 B：python 解释器执行 factory 脚本（venv/bin/python /path/factory serve ...）
+    if exe_name.startswith("python"):
+        # 找第一个看起来像 factory 入口的脚本参数
+        for i, arg in enumerate(argv[1:], start=1):
+            if Path(arg).name != "factory":
+                continue
+            # 该脚本必须是可执行入口，且后面跟的是 serve/start
+            rest = argv[i + 1:]
+            return bool(rest) and rest[0] in ("serve", "start")
+        return False
+
+    # 情形 C：python -m ai_factory_os ... serve（模块方式）
+    if exe_name.startswith("python") and "-m" in argv:
+        return False  # 由情形 B 覆盖；模块方式不视为服务进程
+
+    return False
+
+
+def _self_and_ancestor_pids() -> set[int]:
+    """当前进程 + 全部祖先 pid。
+
+    卸载检查不能把**发起卸载的那个进程链**当成"服务在跑"：
+    pytest / CLI / 编辑器触发的卸载，其祖先里可能就带着 factory 字样。
+    """
+    pids: set[int] = set()
+    pid = os.getpid()
+    seen = 0
+    while pid > 1 and seen < 64:
+        pids.add(pid)
+        seen += 1
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(errors="ignore")
+            # 第 4 字段是 ppid；从最后一个 ')' 之后切（comm 可能含空格）
+            idx = stat.rfind(")")
+            if idx < 0:
+                break
+            pid = int(stat[idx + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return pids
+
+
 def _factory_service_pids() -> list[int]:
-    """扫描 /proc 找正在运行的 factory 服务（只读，不杀）。"""
+    """扫描 /proc 找**正在运行的 Factory 服务**（只读，不杀）。
+
+    ★ 2026-11-25 修复（F-3 进程误判）：
+    旧实现 `"factory" in cmd and ("start" in cmd or "serve" in cmd)`
+    对整条命令行做子串匹配，会把任何在含 factory 的路径下运行、
+    且命令行里带 start/serve 的程序（Codex 沙箱、pytest、编辑器、
+    构建工具、CI）误判为 Factory 服务，导致合法卸载被拒绝。
+
+    新实现基于 **argv 边界**判定（`_is_factory_service_argv`）：
+    只有"可执行文件本身是 factory"且"子命令是 serve/start"才算。
+
+    同时排除**当前进程及其祖先链** —— 发起卸载的进程本身被误算进去
+    是自指的（它绝不可能是"要卸载的那个服务"）。
+    """
     pids: list[int] = []
     proc = Path("/proc")
     if not proc.is_dir():
         return pids
+
+    excluded = _self_and_ancestor_pids()
+
     for d in proc.iterdir():
         if not d.name.isdigit():
             continue
-        try:
-            cmd = (d / "cmdline").read_bytes().replace(b"\x00", b" ").decode(
-                errors="ignore")
-        except Exception:  # noqa: BLE001
+        pid = int(d.name)
+        if pid in excluded:
             continue
-        if "factory" in cmd and ("start" in cmd or "serve" in cmd):
-            pids.append(int(d.name))
-    return pids
+        try:
+            argv = _read_argv(pid)
+        except Exception:  # noqa: BLE001 — /proc 竞态：进程可能在遍历中退出
+            continue
+        if _is_factory_service_argv(argv):
+            pids.append(pid)
+    return sorted(pids)
 
 
 def describe_capabilities() -> dict[str, Any]:

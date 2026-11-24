@@ -13,7 +13,7 @@ why_created/why_agent/why_stopped/why_debug/why_cost/who_approved →
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from .audit_event import AuditEvent
 from .audit_query import AuditQuery
@@ -331,7 +331,7 @@ class AuditExplain:
         references = sorted(
             {e.cost_reference for e in cost_events if e.cost_reference}
         )
-        ledger_total: Optional[float] = None
+        ledger_total: float | None = None
         try:  # 懒加载复用 CostLedger (reference 关联, 不重实现)
             from ..session.cost_ledger import CostLedger
 
@@ -424,10 +424,10 @@ class AuditExplain:
         self,
         question: str = "",
         *,
-        task_id: Optional[str] = None,
-        agent_id: Optional[str] = None,
-        project: Optional[str] = None,
-        debug_id: Optional[str] = None,
+        task_id: str | None = None,
+        agent_id: str | None = None,
+        project: str | None = None,
+        debug_id: str | None = None,
     ) -> dict[str, Any]:
         """自然问题分发 (默认结构化, 不调 LLM — 设计 §13 边界)。
 

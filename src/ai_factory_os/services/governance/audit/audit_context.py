@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Optional
+from typing import Any
 
 from .audit_event import AuditEvent
 
@@ -83,7 +83,7 @@ class AuditContextBudget:
         selected: Any,
         *,
         max_tokens: int = 0,
-        latency: Optional[float] = None,
+        latency: float | None = None,
     ) -> dict[str, Any]:
         """统计 (审计口径): candidates/selected/discarded/tokens/max/latency。"""
         cands = list(candidates or [])

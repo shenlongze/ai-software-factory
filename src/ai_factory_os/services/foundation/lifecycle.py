@@ -271,6 +271,14 @@ class LifecycleService:
             return False, "无状态记录"
         return verify_identity(ident)
 
+    def _state_targets_current_process(self, st: ServiceState | None = None) -> bool:
+        """True only when persisted state names this exact process incarnation."""
+
+        state = st if st is not None else self._load_state()
+        if state is None or state.pid != os.getpid():
+            return False
+        return bool(state.starttime) and state.starttime == process_starttime(os.getpid())
+
     # ---------------------------------------------------------- Status（只读）
     def status(self) -> dict[str, Any]:
         """★ 只读：不建目录、不启动服务、不改配置。
@@ -420,6 +428,74 @@ class LifecycleService:
                 "reason": f"启动超时（{wait}s 内未就绪）",
                 "log_tail": self._log_tail()}
 
+    def start_from_running_api(self, *, port: int = DEFAULT_PORT,
+                               host: str = "127.0.0.1") -> dict[str, Any]:
+        """Idempotent start from inside the API process serving this Root.
+
+        A reachable lifecycle endpoint already proves that an API instance owns
+        this Root.  Launching another process would violate the per-Root single
+        instance lock, so this method only reports the existing instance and
+        never spawns a child or writes lifecycle state.
+        """
+
+        st = self._load_state()
+        managed = self._state_targets_current_process(st)
+        result: dict[str, Any] = {
+            "result": ALREADY_RUNNING,
+            "status": RUNNING,
+            "pid": os.getpid(),
+            "port": st.port if managed and st is not None else port,
+            "host": st.host if managed and st is not None else host,
+            "root": str(self.root),
+            "owned": True,
+            "self_process": True,
+            "managed": managed,
+            "health": True,
+            "readonly": True,
+            "reason": "当前 HTTP 请求已由本 Root 的 API 实例处理；不会启动第二个实例",
+        }
+        if managed and st is not None:
+            result["instance_id"] = st.instance_id
+            result["started_at"] = st.started_at
+        return result
+
+    def stop_from_running_api(self, *, timeout: float = 15.0) -> dict[str, Any]:
+        """Refuse an HTTP request that would terminate its own serving process."""
+
+        st = self._load_state()
+        return {
+            "result": REFUSED,
+            "status": RUNNING,
+            "pid": os.getpid(),
+            "root": str(self.root),
+            "owned": True,
+            "self_process": True,
+            "managed": self._state_targets_current_process(st),
+            "readonly": True,
+            "reason": "拒绝通过当前 API 请求停止承载该请求的进程；"
+                      "请使用 CLI 或外部 supervisor 执行 stop",
+        }
+
+    def restart_from_running_api(self, *, port: int = DEFAULT_PORT,
+                                 host: str = "127.0.0.1") -> dict[str, Any]:
+        """Refuse self-restart; a second same-Root API would violate the root lock."""
+
+        st = self._load_state()
+        return {
+            "result": REFUSED,
+            "status": RUNNING,
+            "pid": os.getpid(),
+            "port": st.port if st is not None else port,
+            "host": st.host if st is not None else host,
+            "root": str(self.root),
+            "owned": True,
+            "self_process": True,
+            "managed": self._state_targets_current_process(st),
+            "readonly": True,
+            "reason": "拒绝从当前 API 进程内部重启自身；"
+                      "请使用 CLI 或外部 supervisor 执行 restart",
+        }
+
     def _cleanup_failed(self, st: ServiceState) -> None:
         """启动失败 ⇒ 杀掉**本次创建的**进程并清状态（不碰别人的）。"""
         if st.pid:
@@ -453,6 +529,16 @@ class LifecycleService:
         if st is None:
             return {"result": ALREADY_STOPPED, "status": STOPPED,
                     "reason": "服务未运行"}
+
+        # ★ 最后一道自进程保护：即使状态文件被误写成本进程，也绝不 kill 自己。
+        if st.pid == os.getpid():
+            return {"result": REFUSED,
+                    "status": st.status if st.status in {
+                        STARTING, RUNNING, UNHEALTHY, STOPPING, FAILED
+                    } else UNKNOWN,
+                    "pid": st.pid, "root": str(self.root), "self_process": True,
+                    "reason": "★ 拒绝停止当前管理进程自身；"
+                              "请从 CLI 或外部 supervisor 执行。"}
 
         ident = ProcessIdentity(pid=st.pid, starttime=st.starttime,
                                 root=st.root or str(self.root), port=st.port)
@@ -522,6 +608,10 @@ class LifecycleService:
                 wait: float = 20.0) -> dict[str, Any]:
         """Stop → Verify → Start → Verify。Stop 失败不继续 Start。"""
         stopped = self.stop()
+        if stopped["result"] == REFUSED:
+            return {"result": REFUSED, "status": stopped.get("status", UNKNOWN),
+                    "reason": f"重启拒绝：停止阶段被安全策略拒绝 —— "
+                              f"{stopped.get('reason')}", "stop": stopped}
         if stopped["status"] not in (STOPPED,) or stopped["result"] == STOP_FAILED:
             return {"result": STOP_FAILED, "status": UNKNOWN,
                     "reason": f"重启中止：停止阶段失败 —— {stopped.get('reason')}",

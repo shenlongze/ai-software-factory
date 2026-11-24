@@ -6,7 +6,8 @@ append/get/query/get_chain/export/stats/verify — 落盘 audit_events.json
 - append: 脱敏 (纵深防御) + 封存 (previous_event_hash + event_hash 链) +
   原子写 (tmp + os.replace) — tamper-evident 基础
 - 接口化: AuditStoreProtocol — 未来可换 SQLite/PG/ES (当前 JSON, 设计 §3)
-- 失败安全: 读 (缺失/损坏 → []) / 写 (异常 → 不抛, 记录仍返回)
+- 失败安全: 读 (缺失/损坏 → []) / 写默认不抛；strict=True 由权威调用方确认落盘
+- 并发安全: per-file RLock + POSIX flock，覆盖 load→seal→save 原子边界
 
 设计: docs/sprint10/S10-069-audit-design.md §3
 边界:
@@ -18,8 +19,16 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Optional, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
+
+try:  # POSIX advisory locking; optional on platforms without fcntl.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback keeps thread safety.
+    fcntl = None  # type: ignore[assignment]
 
 from .audit_chain import AuditDecisionChain
 from .audit_context import AuditContextBudget
@@ -33,6 +42,64 @@ AUDIT_FILE_NAME = "audit_events.json"
 #: 缺省审计存储文件 (~/.factory/audit/audit_events.json)
 DEFAULT_AUDIT_FILE = Path.home() / ".factory" / "audit" / AUDIT_FILE_NAME
 
+#: Process-wide lock per audit target.  AuditStore is instantiated ad hoc by
+#: HTTP, Plugin Kernel and MCP paths, so an instance lock would not serialize
+#: their read-modify-write cycles.  The RLock also makes append -> save nesting
+#: safe.
+_FILE_LOCKS: dict[str, threading.RLock] = {}
+_FILE_LOCKS_GUARD = threading.Lock()
+
+
+class AuditLockError(RuntimeError):
+    """The per-file audit lock could not be acquired."""
+
+
+def _file_lock_key(path: Path) -> str:
+    return str(path.expanduser().resolve(strict=False))
+
+
+def _thread_lock_for(path: Path) -> threading.RLock:
+    key = _file_lock_key(path)
+    with _FILE_LOCKS_GUARD:
+        lock = _FILE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _FILE_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def _exclusive_file_lock(path: Path):
+    """Serialize one audit file's read-modify-write cycle.
+
+    Threads sharing the process use an RLock.  POSIX deployments additionally
+    take an advisory flock so CLI/API processes pointing at the same root do
+    not overwrite each other's events.  All AuditStore writers use this same
+    lock file, so the JSON hash chain stays linear within a root.
+    """
+
+    lock_path = path.with_name(path.name + ".lock")
+    with _thread_lock_for(path):
+        try:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError as exc:
+            raise AuditLockError("audit lock file is unavailable") from exc
+        try:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+            except OSError as exc:
+                raise AuditLockError("audit lock could not be acquired") from exc
+            yield
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            os.close(fd)
+
 
 @runtime_checkable
 class AuditStoreProtocol(Protocol):
@@ -44,15 +111,15 @@ class AuditStoreProtocol(Protocol):
     events() -> list[AuditEvent] (全量, 查询引擎数据源)。
     """
 
-    def append(self, event: Any) -> AuditEvent: ...
+    def append(self, event: Any, *, strict: bool = False) -> AuditEvent: ...
 
-    def get(self, audit_id: str) -> Optional[AuditEvent]: ...
+    def get(self, audit_id: str) -> AuditEvent | None: ...
 
     def query(self, **filters: Any) -> list[AuditEvent]: ...
 
     def get_chain(self, trace_id: str) -> dict[str, Any]: ...
 
-    def export(self, project_id: Optional[str] = None) -> list[dict[str, Any]]: ...
+    def export(self, project_id: str | None = None) -> list[dict[str, Any]]: ...
 
     def stats(self) -> dict[str, Any]: ...
 
@@ -80,12 +147,13 @@ class AuditStore:
 
     # ------------------------------------------------------------ 写
 
-    def append(self, event: Any) -> AuditEvent:
+    def append(self, event: Any, *, strict: bool = False) -> AuditEvent:
         """追加事件 (设计 §3): 归一化 → 脱敏 → 封存 (hash 链) → 原子落盘。
 
         dict → AuditEvent.from_dict; event_type 校验在 AuditEvent.create
         (直接传 AuditEvent 实例不校验类型 — 信任调用方/测试构造)。
-        返回封存后事件 (落盘失败也返回 — 失败安全)。
+        返回封存后事件。默认保留既有失败安全语义；``strict=True`` 时落盘异常
+        向上抛出，供权威 HTTP 审计确认持久化。
         """
         normalized = (
             event if isinstance(event, AuditEvent) else AuditEvent.from_dict(event)
@@ -105,27 +173,57 @@ class AuditStore:
             )
         )
         normalized = AuditEvent.from_dict(payload)
-        records = self.load()
-        previous_hash = records[-1].get("event_hash", "") if records else ""
-        normalized.seal(previous_event_hash=previous_hash)
-        records.append(normalized.to_dict(redact_sensitive=False))
-        self.save(records)
-        return normalized
+        try:
+            with _exclusive_file_lock(self._file):
+                records = self.load()
+                previous_hash = records[-1].get("event_hash", "") if records else ""
+                normalized.seal(previous_event_hash=previous_hash)
+                records.append(normalized.to_dict(redact_sensitive=False))
+                self._save_unlocked(records, strict=strict)
+                return normalized
+        except AuditLockError:
+            if strict:
+                raise
+            return normalized
 
-    def save(self, records: Any) -> None:
-        """整表落盘 (原子写: tmp + os.replace; 失败安全 — 审计不阻断调用流)。"""
+    def save(self, records: Any, *, strict: bool = False) -> None:
+        """整表落盘 (原子写: unique tmp + os.replace)。
+
+        默认保留失败安全语义；``strict=True`` 时把 I/O 异常交给调用方。
+        """
+
+        try:
+            with _exclusive_file_lock(self._file):
+                self._save_unlocked(records, strict=strict)
+        except AuditLockError:
+            if strict:
+                raise
+
+    def _save_unlocked(self, records: Any, *, strict: bool) -> None:
         if not isinstance(records, list):
             records = []
+        tmp: str | None = None
         try:
             self._file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._file.with_suffix(self._file.suffix + ".tmp")
-            tmp.write_text(
-                json.dumps(records, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
+            fd, tmp = tempfile.mkstemp(
+                dir=str(self._file.parent),
+                prefix=f".{self._file.name}.",
+                suffix=".tmp",
             )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(records, ensure_ascii=False, indent=2) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(tmp, self._file)
+            tmp = None
         except Exception:  # noqa: BLE001 — 失败安全
-            pass
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            if strict:
+                raise
 
     # ------------------------------------------------------------ 读
 
@@ -147,7 +245,7 @@ class AuditStore:
         """全部事件 dict (load 别名 — CLI/API 视图)。"""
         return self.load()
 
-    def get(self, audit_id: str) -> Optional[AuditEvent]:
+    def get(self, audit_id: str) -> AuditEvent | None:
         """按 audit_id 取事件; 未找到 → None。"""
         target = str(audit_id or "")
         if not target:
@@ -167,7 +265,7 @@ class AuditStore:
         """决策链重建 (AuditDecisionChain.get_chain — 设计 §5)。"""
         return self._chain.get_chain(trace_id)
 
-    def export(self, project_id: Optional[str] = None) -> list[dict[str, Any]]:
+    def export(self, project_id: str | None = None) -> list[dict[str, Any]]:
         """导出: 全部事件 dict (project_id 给定 → 仅该项目, 设计 §13)。"""
         events = self.events()
         if project_id:

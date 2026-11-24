@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对话 · Factory</title>
+<style>
+  :root{
+    --bg:#f5f5f7; --card:#ffffff; --ink:#1d1d1f; --ink2:#6e6e73; --line:#d2d2d7;
+    --brand:#0071e3; --ok:#34c759; --warn:#ff9f0a; --dead:#ff3b30;
+    --r:18px; --shadow:0 4px 24px rgba(0,0,0,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro SC","PingFang SC","Helvetica Neue",Arial,sans-serif;
+       -webkit-font-smoothing:antialiased;display:flex;flex-direction:column;height:100vh}
+  header{position:sticky;top:0;z-index:9;background:rgba(245,245,247,.78);
+         backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+         border-bottom:1px solid var(--line);flex:0 0 auto}
+  .bar{display:flex;align-items:center;gap:14px;max-width:900px;margin:0 auto;padding:0 20px;height:58px}
+  .brand{font-weight:600;font-size:17px;letter-spacing:-.01em}
+  .brand small{color:var(--ink2);font-weight:400;margin-left:8px;font-size:12px}
+  .status{margin-left:auto;font-size:12px;padding:5px 12px;border-radius:999px;
+          background:#fff;border:1px solid var(--line);color:var(--ink2);display:flex;gap:6px;align-items:center}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dead)}
+  .dot.on{background:var(--ok)}
+  a.btn{font-size:13px;color:var(--brand);text-decoration:none;padding:5px 12px;border:1px solid var(--line);
+        border-radius:999px;background:#fff}
+  main{flex:1 1 auto;overflow-y:auto;padding:22px 0 10px}
+  .thread{max-width:900px;margin:0 auto;padding:0 20px;display:flex;flex-direction:column;gap:16px}
+  .msg{display:flex;gap:12px;align-items:flex-start;animation:fade .18s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .who{flex:0 0 34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+       font-size:11px;font-weight:600;color:#fff;background:var(--ink2)}
+  .msg.human .who{background:var(--brand)}
+  .msg.assistant .who{background:#5e5ce6}
+  .bubble{background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+          padding:13px 17px;box-shadow:var(--shadow);max-width:76%;white-space:pre-wrap;word-break:break-word}
+  .msg.human .bubble{background:#e8f1fe;border-color:#cfe2fb}
+  .meta{font-size:11px;color:var(--ink2);margin-top:7px}
+  .empty{max-width:900px;margin:40px auto;padding:0 20px;text-align:center;color:var(--ink2)}
+  .empty h2{font-size:19px;color:var(--ink);font-weight:600;margin:0 0 8px}
+  .chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px}
+  .chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 16px;
+        font-size:14px;cursor:pointer;transition:.15s}
+  .chip:hover{border-color:var(--brand);color:var(--brand)}
+  footer{flex:0 0 auto;border-top:1px solid var(--line);background:rgba(245,245,247,.9);
+         width:100%;padding:14px 0 18px}
+  .composer{max-width:900px;margin:0 auto;padding:0 20px;display:flex;gap:10px}
+  textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:14px;padding:12px 15px;
+           font:inherit;font-size:15px;outline:none;background:#fff;max-height:150px;min-height:48px}
+  textarea:focus{border-color:var(--brand)}
+  button{background:var(--brand);color:#fff;border:none;border-radius:14px;padding:0 22px;
+         font-size:15px;font-weight:500;cursor:pointer;transition:.15s}
+  button:disabled{background:var(--line);cursor:not-allowed}
+  button:hover:not(:disabled){background:#0077ed}
+  .err{max-width:900px;margin:0 auto;padding:8px 20px;color:var(--dead);font-size:13px}
+  .typing{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ink2);
+          animation:blink 1s infinite}
+  @keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">Factory <small>对话</small></div>
+    <a class="btn" href="/">任务视图</a>
+    <a class="btn" href="#" id="newchat">新会话</a>
+    <div class="status"><span class="dot" id="dot"></span><span id="pstat">检测中…</span></div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="thread" id="thread"></div>
+  <div class="empty" id="empty">
+    <h2>开始对话</h2>
+    <p>说人话就行 —— 系统会用你配置的 LLM 回答，历史自动保存。</p>
+    <div class="chips">
+      <div class="chip">你好，你是谁？</div>
+      <div class="chip">帮我看看这个项目现在有什么</div>
+      <div class="chip">我想做一个记账 App</div>
+    </div>
+  </div>
+</main>
+
+<div class="err" id="err"></div>
+<footer>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="说点什么…（Enter 发送 · Shift+Enter 换行）"></textarea>
+    <button id="send">发送</button>
+  </div>
+</footer>
+
+<script>
+var convId = "";
+var busy = false;
+
+function el(tag, cls, text){
+  var e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(text !== undefined) e.textContent = text;
+  return e;
+}
+
+function addMsg(role, text){
+  document.getElementById("empty").style.display = "none";
+  var wrap = el("div", "msg " + role);
+  wrap.appendChild(el("div", "who", role === "human" ? "你" : "AI"));
+  var b = el("div", "bubble", text);
+  wrap.appendChild(b);
+  document.getElementById("thread").appendChild(wrap);
+  document.getElementById("main").scrollTop = document.getElementById("main").scrollHeight;
+  return b;
+}
+
+function showErr(msg){
+  document.getElementById("err").textContent = msg || "";
+}
+
+async function setProviderStatus(){
+  try{
+    var r = await fetch("/api/chat/health");
+    var d = await r.json();
+    document.getElementById("dot").className = "dot" + (d.ok ? " on" : "");
+    document.getElementById("pstat").textContent = d.ok
+      ? (d.provider + (d.model ? " · " + d.model : ""))
+      : "未配置 LLM";
+    if(!d.ok) showErr(d.hint || "还没有可用 LLM");
+  }catch(e){
+    document.getElementById("pstat").textContent = "服务不可达";
+  }
+}
+
+async function loadConv(id){
+  var r = await fetch("/api/conversations/" + encodeURIComponent(id));
+  if(!r.ok) return;
+  var d = await r.json();
+  convId = d.id || "";
+  document.getElementById("thread").innerHTML = "";
+  (d.messages || []).forEach(function(m){
+    addMsg(m.role === "human" ? "human" : "assistant", m.content || "");
+  });
+}
+
+async function send(){
+  if(busy) return;
+  var ta = document.getElementById("input");
+  var text = (ta.value || "").trim();
+  if(!text) return;
+  ta.value = ""; ta.style.height = "auto";
+  addMsg("human", text);
+  showErr("");
+  busy = true;
+  document.getElementById("send").disabled = true;
+  var b = addMsg("assistant", "思考中…");
+  b.innerHTML = '<span class="typing"></span>';
+  try{
+    var r = await fetch("/api/chat", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: text, conversation_id: convId})
+    });
+    if(!r.ok){
+      var e = await r.json().catch(function(){ return {detail: r.statusText}; });
+      b.textContent = "（出错了）";
+      showErr(typeof e.detail === "string" ? e.detail : JSON.stringify(e.detail));
+    }else{
+      var d = await r.json();
+      convId = d.conversation_id || convId;
+      b.textContent = d.answer || "(空回答)";
+      var m = d.meta || {};
+      if(m.model || m.provider){
+        b.appendChild(el("div", "meta", (m.provider || "") + (m.model ? " · " + m.model : "")
+          + (m.elapsed ? " · " + Number(m.elapsed).toFixed(1) + "s" : "")));
+      }
+    }
+  }catch(e){
+    b.textContent = "（网络错误）";
+    showErr(String(e));
+  }finally{
+    busy = false;
+    document.getElementById("send").disabled = false;
+    document.getElementById("input").focus();
+    document.getElementById("main").scrollTop = document.getElementById("main").scrollHeight;
+  }
+}
+
+document.getElementById("send").addEventListener("click", send);
+document.getElementById("input").addEventListener("keydown", function(e){
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+document.getElementById("input").addEventListener("input", function(){
+  this.style.height = "auto";
+  this.style.height = Math.min(this.scrollHeight, 150) + "px";
+});
+document.getElementById("newchat").addEventListener("click", function(e){
+  e.preventDefault();
+  convId = "";
+  document.getElementById("thread").innerHTML = "";
+  document.getElementById("empty").style.display = "";
+  showErr("");
+});
+
+document.querySelectorAll(".chip").forEach(function(c){
+  c.addEventListener("click", function(){
+    document.getElementById("input").value = c.textContent;
+    document.getElementById("input").focus();
+  });
+});
+
+// 从 URL 恢复会话：#conv-xxx 或 ?c=conv-xxx（刷新页面不丢历史）
+(function(){
+  var q = new URLSearchParams(location.search).get("c") || (location.hash || "").replace(/^#/, "");
+  setProviderStatus();
+  if(q) loadConv(q); else document.getElementById("input").focus();
+})();
+</script>
+</body>
+</html>

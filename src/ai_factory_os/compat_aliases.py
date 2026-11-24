@@ -144,17 +144,17 @@ class _AliasLoader(importlib.abc.Loader):
     def __init__(self, target: str) -> None:
         self.target = target
 
-    def create_module(self, spec):                      # noqa: ANN001
+    def create_module(self, spec):
         return importlib.import_module(self.target)
 
-    def exec_module(self, module) -> None:              # noqa: ANN001
+    def exec_module(self, module) -> None:
         pass                                            # 目标模块已执行过
 
 
 class AliasFinder(importlib.abc.MetaPathFinder):
     """置于 sys.meta_path 首位 → 优先于文件系统查找，旧名永远命中桥。"""
 
-    def find_spec(self, fullname, path=None, target=None):   # noqa: ANN001
+    def find_spec(self, fullname, path=None, target=None):
         real = _target(fullname)
         if real is None or real == fullname:
             return None

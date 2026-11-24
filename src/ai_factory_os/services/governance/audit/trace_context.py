@@ -21,14 +21,14 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator, Optional
 
 #: 当前 trace_id 上下文 (线程安全; 无上下文 → None → get 返回 "")
-_trace_var: ContextVar[Optional[str]] = ContextVar("factory_trace_id", default=None)
+_trace_var: ContextVar[str | None] = ContextVar("factory_trace_id", default=None)
 #: 当前 correlation_id 上下文 (父子关联 — 子动作共享父 trace, 带 :n 序号)
-_correlation_var: ContextVar[Optional[str]] = ContextVar(
+_correlation_var: ContextVar[str | None] = ContextVar(
     "factory_correlation_id", default=None
 )
 

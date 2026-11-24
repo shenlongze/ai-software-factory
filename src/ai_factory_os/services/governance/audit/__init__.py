@@ -39,6 +39,8 @@ from .audit_store import (
 __all__ = [
     "ACTOR_TYPES",
     "AUDIT_FILE_NAME",
+    "DEFAULT_AUDIT_FILE",
+    "EVENT_TYPES",
     "AuditContextBudget",
     "AuditDecisionChain",
     "AuditEvent",
@@ -47,8 +49,6 @@ __all__ = [
     "AuditQuery",
     "AuditStore",
     "AuditStoreProtocol",
-    "DEFAULT_AUDIT_FILE",
-    "EVENT_TYPES",
     "canonical_json",
     "redact",
 ]

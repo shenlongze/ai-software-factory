@@ -16,13 +16,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
-from ai_factory_os.plugins.agents.store import AgentStore, SkillStore
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.store import EventStore
+from ai_factory_os.plugins.agents.store import AgentStore, SkillStore
 from ai_factory_os.services.work.store import TaskStore
 
 DEFAULT_ROOT = Path.home() / ".factory"

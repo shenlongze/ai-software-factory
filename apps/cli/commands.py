@@ -11,53 +11,42 @@
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
-
 import os
+import sys
 from collections import Counter
+from datetime import UTC
 from functools import partial
+from pathlib import Path
 from typing import Any
 
-from ai_factory_os.plugins.agents.types import Agent, AgentStatus, Skill
-from ai_factory_os.plugins.agents.registry import (
-    AgentExistsError,
-    AgentNotFoundError,
-    AgentRegistry,
-    SkillExistsError,
-    SkillRegistry,
-)
 from assignment.allocator import (
     AgentAllocator,
     AgentAllocatorError,
     AssignmentNotFoundError,
 )
-from assignment.types import AssignmentStatus
 from assignment.store import AssignmentStore
-from ai_factory_os.infrastructure.events.types import EventType
-from ai_factory_os.services.execution.dispatcher import (
-    ExecutionDispatcherError,
+from assignment.types import AssignmentStatus
+from changeflow.engine import ChangeWorkflowEngine  # Phase 6E (ADR-0020)
+from changeflow.events import record_change_trigger_viewed  # Phase 6E (ADR-0020)
+from changeflow.triggers import (  # Phase 6E (ADR-0020)
+    ChangeTriggerExistsError,
+    ChangeTriggerRegistry,
 )
-from ai_factory_os.services.execution.runner import ExecutionNotFoundError, ExecutionRunnerError
-from ai_factory_os.services.execution.service import ExecutionService
-from ai_factory_os.services.execution.runtime.adapters import BUILTIN_ADAPTERS
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionStatus, RuntimeInfo, RuntimeStatus
-from ai_factory_os.services.execution.runtime.registry import RuntimeExistsError, RuntimeNotFoundError, RuntimeRegistry
-from ai_factory_os.services.execution.runtime.store import (
-    RuntimeStore,
-    open_runtime_store,
-)
-from ai_factory_os.services.execution.catalog import RuntimeCatalog
-from ai_factory_os.services.execution.store import CatalogStore
-from ai_factory_os.services.work.types import Task, TaskStatus
-from ai_factory_os.services.work.store import TaskExistsError, TaskStore
+from changeflow.types import ChangeTrigger  # Phase 6E (ADR-0020)
+from dashboard.collector import DashboardCollector
+from dashboard.renderer import VIEWS as DASHBOARD_VIEWS
+from metrics.collectors import MetricsCollector
+from metrics.workspace import WorkspaceCollector
+from orchestration.pipeline import execute_workflow as run_orchestration
+from recovery.checkpoint import CheckpointStore
+from recovery.service import RecoveryError, RecoveryService, TaskNotFoundError
 from validation.engine import ValidationEngine
-from validation.types import ValidationStatus
 from validation.reports import render_checks
+from validation.types import ValidationStatus
 from workflows.definitions import get_builtin
 from workflows.engine import (
-    StepNotReadyError,
     StepNotFoundError,
+    StepNotReadyError,
     WorkflowAlreadyStartedError,
     WorkflowEngine,
     WorkflowEngineError,
@@ -66,44 +55,16 @@ from workflows.engine import (
     WorkflowRunNotFoundError,
     WorkflowStateError,
 )
-from workflows.types import Workflow, WorkflowStep
 from workflows.store import WorkflowStore
+from workflows.types import Workflow, WorkflowStep
 
-from recovery.checkpoint import CheckpointStore
-from recovery.service import RecoveryError, RecoveryService, TaskNotFoundError
-
-from orchestration.pipeline import execute_workflow as run_orchestration
-
-from dashboard.collector import DashboardCollector
-from dashboard.renderer import VIEWS as DASHBOARD_VIEWS
-
+from ai_factory_os.infrastructure.events.types import EventType
 from ai_factory_os.infrastructure.git.client import GitClient
 from ai_factory_os.infrastructure.git.service import GitChangeStore, GitService
-
-from ai_factory_os.services.work.change.service import ChangeService, ChangeStore  # Phase 6D (ADR-0019)
-
-from changeflow.engine import ChangeWorkflowEngine  # Phase 6E (ADR-0020)
-from changeflow.events import record_change_trigger_viewed  # Phase 6E (ADR-0020)
-from changeflow.types import ChangeTrigger  # Phase 6E (ADR-0020)
-from changeflow.triggers import (  # Phase 6E (ADR-0020)
-    ChangeTriggerExistsError,
-    ChangeTriggerRegistry,
+from ai_factory_os.infrastructure.storage.loader import (
+    load_project_definition,
+    resolve_projects_root,
 )
-
-from ai_factory_os.services.conversation.events import record_understanding_viewed  # Phase 7 (ADR-0021)
-from ai_factory_os.services.conversation.service import UnderstandingError, UnderstandingService  # Phase 7 (ADR-0021)
-
-from metrics.collectors import MetricsCollector
-from metrics.workspace import WorkspaceCollector
-
-from ai_factory_os.plugins.factories.loader import (
-    ProjectLoadError,
-    default_examples_dir,
-    discover_projects,
-    load_project,
-)
-
-from ai_factory_os.infrastructure.storage.loader import load_project_definition, resolve_projects_root
 from ai_factory_os.infrastructure.storage.manager import (
     ProjectExistsError,
     ProjectNotFoundError,
@@ -112,6 +73,56 @@ from ai_factory_os.infrastructure.storage.manager import (
     WorkspaceManager,
     WorkspaceNotFoundError,
 )
+from ai_factory_os.plugins.agents.registry import (
+    AgentExistsError,
+    AgentNotFoundError,
+    AgentRegistry,
+    SkillExistsError,
+    SkillRegistry,
+)
+from ai_factory_os.plugins.agents.types import Agent, AgentStatus, Skill
+from ai_factory_os.plugins.factories.loader import (
+    ProjectLoadError,
+    default_examples_dir,
+    discover_projects,
+    load_project,
+)
+from ai_factory_os.services.conversation.events import (
+    record_understanding_viewed,  # Phase 7 (ADR-0021)
+)
+from ai_factory_os.services.conversation.service import (  # Phase 7 (ADR-0021)
+    UnderstandingError,
+    UnderstandingService,
+)
+from ai_factory_os.services.execution.catalog import RuntimeCatalog
+from ai_factory_os.services.execution.dispatcher import (
+    ExecutionDispatcherError,
+)
+from ai_factory_os.services.execution.runner import ExecutionNotFoundError, ExecutionRunnerError
+from ai_factory_os.services.execution.runtime.adapters import BUILTIN_ADAPTERS
+from ai_factory_os.services.execution.runtime.registry import (
+    RuntimeExistsError,
+    RuntimeNotFoundError,
+    RuntimeRegistry,
+)
+from ai_factory_os.services.execution.runtime.store import (
+    RuntimeStore,
+    open_runtime_store,
+)
+from ai_factory_os.services.execution.runtime.types import (
+    ExecutionRequest,
+    ExecutionStatus,
+    RuntimeInfo,
+    RuntimeStatus,
+)
+from ai_factory_os.services.execution.service import ExecutionService
+from ai_factory_os.services.execution.store import CatalogStore
+from ai_factory_os.services.work.change.service import (  # Phase 6D (ADR-0019)
+    ChangeService,
+    ChangeStore,
+)
+from ai_factory_os.services.work.store import TaskExistsError, TaskStore
+from ai_factory_os.services.work.types import Task, TaskStatus
 
 from .context import FactoryContext
 
@@ -335,6 +346,18 @@ def cmd_status(ctx: FactoryContext, args: Any | None = None) -> dict:
         except Exception:  # noqa: BLE001 — 读不到舰队不编（下面 agents_count=0 会显出来）
             fleet = []
     projects = sorted({t.project for t in tasks} | set(tree["projects"]))
+    # ★ B4 修复(2026-11-21): 并入 **org 项目库**（`factory project list` 的真源）。
+    #   原来只数 tasks ∪ 任务树 ⇒ 任务域为空时 status 报 0 个项目,
+    #   而 dashboard/project list 读 org 报 2 个 ⇒ 同一事实两个数
+    #   （实测 `projects: dashboard=2 ≠ status=0`，5 个 smoke 因此失败）。
+    #   现在三处同源：org 项目库 ∪ 任务域 ∪ 任务树。
+    try:
+        from ai_factory_os.services.organization.projects import ProjectStore
+
+        _org_ids = {str(p.id) for p in ProjectStore(ctx.root / "org").list_projects()}
+        projects = sorted(set(projects) | _org_ids)
+    except Exception:  # noqa: BLE001 — org 不可用 ⇒ 保持原口径（不引入新失败）
+        pass
     if _pid_scope:                                   # ★ 只看该项目 ✓
         projects = [p for p in projects if str(p) == _pid_scope] or [_pid_scope]
     with ctx.logger_scope() as logger:
@@ -743,9 +766,9 @@ def _cmd_workflow_run_auto(ctx: FactoryContext, args: Any) -> dict:
     if task is None:
         raise CliError(f"task not found: {args.task_id}", exit_code=7)
     with ctx.logger_scope() as logger:
-        provider_context = _provider_context_from_selection(
-            _resolve_provider_selection(ctx, task=task)
-        )
+        # ★ 2026-11-22（F1）: 收敛到统一路由，ProviderSelector 不再独立决策。
+        _decision = _route_for_task(ctx, task=task)
+        provider_context = _provider_context_from_decision(_decision)
         outcome = run_orchestration(
             args.task_id,
             workflow_store=WorkflowStore(ctx.workflows_dir),
@@ -1026,8 +1049,44 @@ def _parse_provider_status(value: str | None):
         raise CliError(str(exc), exit_code=2) from exc
 
 
+def _control_plane_providers(ctx: FactoryContext) -> list[dict[str, Any]]:
+    """读**真实生效**的 provider 配置（`<root>/providers.json`，即 chat/run 用的那一套）。
+
+    ★ P0 根因: 系统里有两套互不相通的 provider 配置 ——
+      A) `<root>/providers.json` (LLMControlPlane) —— `factory provider add` 写这里，
+         chat / 执行 / 流式全部读这里 ⇒ **这才是生效的那套**；
+      B) `<root>/providers/catalog.json` (ProviderStore) —— `provider list/show/test` 读这里，
+         只有内置的 hermes ⇒ **用户配完 deepseek 后 list 仍看不到**，以为没配上。
+    本函数把 A 摊平成 list 的展示行，供 `provider list` 合并输出（不新建第三套存储）。
+    """
+    out: list[dict[str, Any]] = []
+    try:
+        from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+        plane = LLMControlPlane(ctx.root / "providers.json")
+        selected = plane.selected_provider_id()
+        for p in plane.list_providers():
+            out.append({
+                "id": p.id,
+                "name": str((p.metadata or {}).get("display") or p.id),
+                "type": "llm",
+                "capabilities": ["chat", "generation"],
+                "models": list(p.models or []),
+                "version": "",
+                "status": "ACTIVE" if p.enabled else "DISABLED",
+                "enabled": bool(p.enabled),
+                "base_url": p.base_url or "",
+                "api_key_ref": p.api_key_ref or "",
+                "default": (selected == p.id),
+                "source": "providers.json",
+            })
+    except Exception:  # noqa: BLE001 — 控制面不可用不影响旧的目录视图
+        return []
+    return out
+
+
 def cmd_provider_list(ctx: FactoryContext, args: Any) -> dict:
-    """factory provider list — Provider 目录列表 (默认定义基线 + 注册定义, 可过滤),
+    """factory provider list — Provider 目录列表 (真实生效配置 + 内置目录, 可过滤),
     发 provider.viewed; 结果含 default 标记。"""
     from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
 
@@ -1037,15 +1096,37 @@ def cmd_provider_list(ctx: FactoryContext, args: Any) -> dict:
         providers = registry.list(type=args.type, status=status)
         default = registry.default()
         default_id = default.id if default is not None else None
+        # ★ P0 修复: 合并「真实生效的 providers.json」——否则用户配了也看不见
+        live = _control_plane_providers(ctx)
+        live_ids = {r["id"] for r in live}
+        rows = live + [
+            p.to_dict() for p in providers
+            if str(getattr(p, "id", "")) not in live_ids
+        ]
+        # ★ 权威: providers.json 的 selected_provider_id（chat/执行真正用的那个）
+        try:
+            from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+            _sel = LLMControlPlane(ctx.root / "providers.json").selected_provider_id()
+        except Exception:  # noqa: BLE001
+            _sel = None
+        if _sel:
+            for r0 in rows:
+                r0["default"] = (r0.get("id") == _sel)
+            default_id = _sel
+        elif any(r.get("default") for r in live):
+            default_id = next(r["id"] for r in live if r.get("default"))
         ev = logger.record(
             EventType.PROVIDER_VIEWED, source=SOURCE, action="list providers", result="OK",
-            payload={"count": len(providers), "type": args.type,
-                     "status": args.status, "default": default_id},
+            payload={"count": len(rows), "type": args.type,
+                     "status": args.status, "default": default_id,
+                     "live": len(live)},
         )
     return {
-        "ok": True, "count": len(providers),
-        "providers": [p.to_dict() for p in providers],
+        "ok": True, "count": len(rows),
+        "providers": rows,
         "default": default_id, "event_seq": ev.seq,
+        "hint": "" if live else "还没有可用 LLM provider —— 运行 `factory provider add` 配置一个",
     }
 
 
@@ -1092,7 +1173,76 @@ def cmd_provider_test(ctx: FactoryContext, args: Any) -> dict:
     """
     from providers.adapters import BUILTIN_PROVIDER_ADAPTERS
     from providers.types import ProviderRequest, ProviderResponse
+
     from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
+
+    # ★ P0 修复: 先看**真实生效**的 providers.json（provider add 配的那套）。
+    #   原实现只查 providers/catalog.json（内置 hermes）⇒ 用户配完 deepseek
+    #   再 test 会得到 "provider not found: deepseek"（配置明明刚成功）。
+    #   生效配置优先；命中则走真实 HTTP 冒烟（复用 streaming.stream_chat，与 chat 同一条路）。
+    try:
+        from ai_factory_os.infrastructure.llm.providers import streaming as _streaming
+
+        _live = _streaming.resolve_direct_provider(ctx.root, args.provider_id)
+    except Exception:  # noqa: BLE001 — 控制面不可用 ⇒ 回落旧目录
+        _streaming = None  # type: ignore[assignment]
+        _live = {}
+    if _live and _streaming is not None:
+        model = args.model or _live.get("model") or ""
+        prompt = args.prompt or PROVIDER_SMOKE_INSTRUCTION
+        with ctx.logger_scope() as logger:
+            logger.record(
+                EventType.PROVIDER_SELECTED, source=SOURCE, stage="selected",
+                action="select provider", result="OK",
+                payload={"provider_id": args.provider_id, "model": model,
+                         "source": "providers.json"},
+            )
+            logger.record(
+                EventType.PROVIDER_EXECUTION_STARTED, source=SOURCE, stage="running",
+                action="execute provider", result="OK",
+                payload={"provider_id": args.provider_id, "model": model},
+            )
+            ok, err, text = True, "", ""
+            try:
+                r = _streaming.stream_chat(
+                    ctx.root, [{"role": "user", "content": prompt}],
+                    provider_id=args.provider_id,
+                )
+                ok = bool(r.get("ok"))
+                err = str(r.get("error") or "")
+                text = str(r.get("content") or "")[:200]
+            except Exception as exc:  # noqa: BLE001 — 稳定响应
+                ok, err = False, f"{type(exc).__name__}: {exc}"
+            if ok:
+                logger.record(
+                    EventType.PROVIDER_EXECUTION_COMPLETED, source=SOURCE, stage="completed",
+                    action="execute provider", result="OK",
+                    payload={"provider_id": args.provider_id, "model": model},
+                )
+            else:
+                logger.record(
+                    EventType.PROVIDER_EXECUTION_FAILED, source=SOURCE, stage="failed",
+                    action="execute provider", result="ERROR",
+                    payload={"provider_id": args.provider_id, "model": model, "error": err},
+                )
+            ev = logger.record(
+                EventType.PROVIDER_VIEWED, source=SOURCE, action="test provider", result="OK",
+                payload={"provider_id": args.provider_id, "ok": ok},
+            )
+        if not ok:
+            raise CliError(
+                f"provider 冒烟失败: {args.provider_id} — {err}\n"
+                f"  常见原因: key 无效(401) / base_url 不对 / 模型名不存在 / 网络不通",
+                exit_code=1,
+            )
+        return {
+            "ok": True, "provider": args.provider_id, "model": model,
+            "status": "SUCCESS",
+            "source": "providers.json",
+            "response": {"content": text, "error": ""},
+            "events": ["selected", "execution.started", "execution.completed", "viewed"],
+            "event_seq": ev.seq,
+        }
 
     with ctx.logger_scope() as logger:
         registry = ProviderRegistry(_open_provider_store(ctx), logger=logger)
@@ -1236,6 +1386,7 @@ def cmd_provider_compare(ctx: FactoryContext, args: Any) -> dict:
     """
     from providers.costs import estimate_call_cost
     from providers.definitions import DEFAULT_CAPABILITY_PROFILES, DEFAULT_COST_MODELS
+
     from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
 
     with ctx.logger_scope() as logger:
@@ -1292,10 +1443,11 @@ def cmd_provider_recommend(ctx: FactoryContext, args: Any) -> dict:
     无通过候选 → 推荐为空 (rc 0)。
     """
     from providers.definitions import DEFAULT_CAPABILITY_PROFILES, DEFAULT_COST_MODELS
-    from providers.types import TaskRequirement
-    from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
     from providers.selector import CostAwareSelector
+    from providers.types import TaskRequirement
     from providers.usage import stats_by_provider
+
+    from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
 
     capabilities = [c.strip() for c in args.capabilities.split(",") if c.strip()]
     with ctx.logger_scope() as logger:
@@ -1602,17 +1754,120 @@ def _resolve_execution_provider(
     if request is None:
         raise ExecutionNotFoundError(f"execution not found: {execution_id}")
     task = ctx.open_task_store().get(request.task_id) if request.task_id else None
-    selection = _resolve_provider_selection(
-        ctx, task=task, explicit=explicit, preferred_runtime=request.runtime_id,
+
+    # ★ 2026-11-22（R-01 六层裁决）: **统一路由是唯一决策权威**。
+    #   原来走 `ProviderSelector`（explicit>project>agent>runtime>default）
+    #   + `integration.py` 的 `models[0]` 选模型 ⇒ 第二套决策权威，且模型永不来自路由 ✗
+    #   现在: 把原四层的**输入语义**喂给 LLMRouter，由它同时决定 Provider 和 Model。
+    #     · explicit  → route(explicit_provider=…)
+    #     · project   → route(project_dir=<OS 项目目录>, task_type=…)
+    #     · agent     → route(agent_id=…)
+    #     · runtime   → route(runtime_default=…)
+    #     · default   → L6 fallback（fallback_chain[0]）
+    _decision = _route_for_task(
+        ctx, task=task, explicit=explicit,
+        preferred_runtime=request.runtime_id,
     )
-    if selection is None:
+    if _decision is None:
         return None
+
     if request.status is ExecutionStatus.PENDING:
+        # 决策四要素全部注入 —— 子进程据此用 `--provider` / `-m` 执行，
+        # 不得自己再选（`HermesRuntimeAdapter._route_hint` 读这些键）。
         request = request.model_copy(update={
-            "input": {**request.input, "provider_id": selection.provider_id},
+            "input": {
+                **request.input,
+                "provider_id": _decision.provider_id,
+                "model_id": _decision.model_id or "",
+                "decision_id": _decision.decision_id or "",
+                "routing_policy": _decision.routing_policy or "",
+            },
         })
         store.save_execution(request)
-    return _provider_context_from_selection(selection)
+    return _provider_context_from_decision(_decision)
+
+
+def _route_for_task(
+    ctx: FactoryContext, *, task, explicit: str | None = None,
+    preferred_runtime: str | None = None,
+):
+    """把原 ProviderSelector 四层的输入语义喂给 **统一路由** → RouteDecision | None。
+
+    ★ 2026-11-22（R-01 六层裁决）: 本函数**不自己做选择**，只负责收集输入。
+      决策完全由 `LLMRouter.route()` 给出（Provider + Model 一次决定）。
+
+    输入映射（原四层 → 六层）:
+      · explicit                     → L1
+      · project.yaml 的 llm.routing  → L2（权威位置 = <root>/projects/<pid>/）
+      · agent.yaml 的 llm.routing    → L3
+      · Runtime metadata.default_provider → L4
+      · （无）                        → L5 suggest() / L6 fallback
+    """
+    try:
+        from ai_factory_os.infrastructure.llm.providers.config import (
+            runtime_default_provider,
+        )
+        from ai_factory_os.infrastructure.llm.providers.control_plane import (
+            LLMControlPlane,
+        )
+        from ai_factory_os.infrastructure.llm.providers.model_catalog import ModelCatalog
+        from ai_factory_os.infrastructure.llm.providers.router import LLMRouter
+    except ImportError:
+        return None                       # Removal Isolation: 无 providers 层
+
+    plane = LLMControlPlane(ctx.root / "providers.json")
+    models_file = ctx.root / "models.json"
+    catalog = (ModelCatalog(models_file, control_plane=plane)
+               if models_file.is_file() else None)
+
+    task_type = str(getattr(task, "type", None) or "") or None
+    agent_id = str(getattr(task, "agent", None) or "") or None
+    project_id = str(getattr(task, "project", None) or "") or None
+    # L2 权威位置：OS 项目目录（不是仓库工作目录）
+    project_dir = (ctx.root / "projects" / project_id) if project_id else None
+    # L4：Runtime 定义声明的默认 provider（未声明 → None → 跳过本层）
+    rt_default = None
+    try:
+        rt_id = preferred_runtime
+        if rt_id:
+            rt_def = _runtime_definition(ctx, rt_id)
+            rt_default = runtime_default_provider(rt_def)
+    except Exception:  # noqa: BLE001 — Runtime 读取失败 ⇒ 跳过 L4
+        rt_default = None
+
+    router = LLMRouter(
+        control_plane=plane, model_catalog=catalog,
+        agents_dir=ctx.root / "agents", skills_dir=ctx.root / "skills",
+        factory_root=ctx.root,
+    )
+    return router.route(
+        task_type=task_type,
+        agent_id=agent_id,
+        project_dir=project_dir,
+        explicit_provider=explicit,
+        runtime_default=rt_default,
+    )
+
+
+def _provider_context_from_decision(decision):
+    """RouteDecision → ProviderContext（执行派发点用的载波对象）。
+
+    ★ 与 `_provider_context_from_selection` 的区别: 那个从 `ProviderSelection`
+      取 `models[0]` 作模型；这里**直接取路由决策的 model**，不再二次选择。
+    """
+    if decision is None:
+        return None
+    try:
+        from providers.integration import ProviderContext
+    except ImportError:
+        return None
+    return ProviderContext(
+        provider_id=decision.provider_id,
+        model=decision.model_id,
+        source=f"router:{decision.layer.value if hasattr(decision.layer, 'value') else decision.layer}",
+        decision_id=decision.decision_id or "",
+        routing_policy=decision.routing_policy or "",
+    )
 
 
 def _exec_cli_error(exc: Exception) -> CliError:
@@ -1928,7 +2183,9 @@ def cmd_dashboard(ctx: FactoryContext, args: Any) -> dict:
             from ai_factory_os.services.work import progress as _prog
 
             _org = ProjectStore(ctx.root / "org").list_projects() or []
-            from dashboard.models import ProjectSnapshot as _PS   # ★ 用模型对象（塞 dict 会触发 pydantic 告警 ✗）
+            from dashboard.models import (
+                ProjectSnapshot as _PS,  # ★ 用模型对象（塞 dict 会触发 pydantic 告警 ✗）
+            )
 
             _prows = [_PS(id=str(getattr(r, "id", "") or ""), name=str(getattr(r, "name", "") or ""),
                           status=str(getattr(r, "status", "") or "") or "active") for r in _org]
@@ -2474,6 +2731,8 @@ def cmd_project_show(ctx: FactoryContext, args: Any) -> dict:
                 try:
                     from ai_factory_os.services.execution.kernel.project_adoption import (
                         detect_framework as _df,
+                    )
+                    from ai_factory_os.services.execution.kernel.project_adoption import (
                         detect_language as _dl,
                     )
 
@@ -2520,10 +2779,21 @@ def cmd_project_show(ctx: FactoryContext, args: Any) -> dict:
                                    if ".git" not in q.parts)[:12]
                     _verifs = sorted(str(q.relative_to(_rp)) for q in _rp.rglob("verify-*.*")
                                      if ".git" not in q.parts)
+                # ★ 2026-11-21（项目详情真实性审计）: 各字段改由 project_detail 诚实聚合，
+                #   区分 present/empty/missing/unscanned/unknown/error —— 不再用 0 掩盖"查不到"。
+                #   旧字段（trees/facts/prds/artifacts/repo_docs/agents…）**保持不变**以兼容调用方，
+                #   新增 `detail` 携带状态证据，打印器据此措辞。
+                try:
+                    from ai_factory_os.services.organization import project_detail as _PD
+
+                    _detail = _PD.build(ctx.root, _pid_org, repo_path=_repo, description=_note)
+                except Exception as _dexc:  # noqa: BLE001 — 聚合失败要可见, 但不挡旧字段
+                    _detail = {"error": f"{type(_dexc).__name__}: {_dexc}"}
                 return {"ok": True, "command": "project show", "source": "org 项目库",
                         "trees": _trees, "detected_language": _lang, "detected_framework": _fw,
                         "prds": _prds, "facts": _facts, "artifacts": _arts,
                         "status_dist": _dist, "repo_docs": _docs, "verify_scripts": _verifs,
+                        "detail": _detail,
                         # 打印器要的字段一个不少（实测: 少 description 就 KeyError ✗）
                         "project": {"name": str(getattr(_rec, "name", "") or _pid_org),
                                     "id": _pid_org, "project_id": _pid_org,
@@ -2534,8 +2804,26 @@ def cmd_project_show(ctx: FactoryContext, args: Any) -> dict:
                                     "tech_stack": [str(getattr(_rec, "project_type", "") or "")]},
                         "agents": [], "skills": [], "workflows": [],
                         "exit_code": 0, "args": args}
-        except Exception:  # noqa: BLE001 — 拿不到就照旧走老路（不挡）
-            pass
+        except Exception as _exc:  # noqa: BLE001
+            # ★ 2026-11-21（审计）: 原来 `except: pass` 把项目库里**真实存在的记录**
+            #   因为某一步查询失败（实测: TreeDuplicatedError）而整体丢弃，
+            #   最后报「project not found」——**误导性极强**（项目明明在列表里）。
+            #   现在：记录确实存在 ⇒ 用**最小信息**回退，并把失败原因如实带出去；
+            #   只有当记录本身不存在时才落到老路径。
+            import sys as _sys
+
+            print(f"⚠ 项目 {_pid_org} 的详细查询部分失败（用最小信息回退）: "
+                  f"{type(_exc).__name__}: {str(_exc)[:160]}", file=_sys.stderr)
+            return {"ok": True, "command": "project show", "source": "org 项目库（降级）",
+                    "detail": {"error": f"{type(_exc).__name__}: {_exc}"},
+                    "trees": [], "detected_language": "", "detected_framework": "",
+                    "prds": [], "facts": 0, "artifacts": [], "status_dist": {},
+                    "repo_docs": [], "verify_scripts": [],
+                    "project": {"name": _pid_org, "id": _pid_org, "project_id": _pid_org,
+                                "description": "", "status": "active", "language": "-",
+                                "repository": "", "repo_path": "", "tech_stack": []},
+                    "agents": [], "skills": [], "workflows": [],
+                    "exit_code": 0, "args": args}
     examples_dir = default_examples_dir()
     src = resolve_projects_root(ctx.root, args.name, examples_dir)
     if src is None:
@@ -3298,7 +3586,9 @@ def cmd_product_workflow_resume(ctx: FactoryContext, args: Any) -> dict:
 # ------------------------------------------------------------------ product generate/experience (Phase 9B, ADR-0027)
 
 
-def _open_product_generator(ctx: FactoryContext, logger: Any, *, experience_store: Any = None):
+def _open_product_generator(ctx: FactoryContext, logger: Any, *,
+                            experience_store: Any = None,
+                            explicit_provider: str | None = None):
     """装配 ProductGenerator (延迟导入 product + providers — Removal Isolation)。
 
     生成编排复用 Phase 8: CostAwareSelector (默认能力/成本基线 + UsageStore 实测
@@ -3310,15 +3600,17 @@ def _open_product_generator(ctx: FactoryContext, logger: Any, *, experience_stor
     from product.experience import ExperienceStore
     from product.generation import ProductGenerator
     from product.service import ProductService
+
     from ai_factory_os.services.work.product.store import ProductStore
 
     service = ProductService(ProductStore(ctx.root / "product"), logger=logger)
     try:
-        from providers.adapters import BUILTIN_PROVIDER_ADAPTERS
+        from providers.adapters import build_provider_adapters
         from providers.definitions import DEFAULT_CAPABILITY_PROFILES, DEFAULT_COST_MODELS
-        from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
         from providers.selector import CostAwareSelector
         from providers.usage import stats_by_provider
+
+        from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
 
         registry = ProviderRegistry(_open_provider_store(ctx), logger=logger)
         selector = CostAwareSelector(
@@ -3327,7 +3619,9 @@ def _open_product_generator(ctx: FactoryContext, logger: Any, *, experience_stor
                 _open_provider_usage_store(ctx).list(), period="all",
             ),
         )
-        adapters = dict(BUILTIN_PROVIDER_ADAPTERS)
+        # ★ 2026-11-22（P-075）: 不再只注入 BUILTIN_PROVIDER_ADAPTERS（只有 hermes）。
+        #   改为按 providers.json 装配：hermes 走 subprocess，其余走统一 HTTP 执行入口。
+        adapters = build_provider_adapters(ctx.root)
         usage_store = _open_provider_usage_store(ctx)
     except ImportError:
         selector = adapters = usage_store = None
@@ -3335,6 +3629,8 @@ def _open_product_generator(ctx: FactoryContext, logger: Any, *, experience_stor
         service, logger=logger,
         selector=selector, adapters=adapters, usage_store=usage_store,
         experience_store=experience_store if experience_store is not None else ExperienceStore(ctx.root / "product"),
+        # ★ 2026-11-22（F1）: 统一路由决策（首选）；取不到才回退 selector（已登记遗留）
+        router_decision=_route_for_task(ctx, task=None, explicit=explicit_provider),
     )
 
 
@@ -3352,7 +3648,8 @@ def cmd_product_generate(ctx: FactoryContext, args: Any) -> dict:
     """
     ProductError, ProductNotFoundError = _product_errors()
     with ctx.logger_scope() as logger:
-        generator = _open_product_generator(ctx, logger)
+        generator = _open_product_generator(
+            ctx, logger, explicit_provider=getattr(args, "provider", None))
         try:
             result = generator.generate(
                 args.idea_id,
@@ -3438,6 +3735,7 @@ def _open_lifecycle_engine(ctx: FactoryContext, logger: Any, *, task_store: Any 
     """
     from product.lifecycle import ProductLifecycleEngine
     from product.service import ProductService
+
     from ai_factory_os.services.work.product.store import ProductStore
 
     service = ProductService(ProductStore(ctx.root / "product"), logger=logger)
@@ -3565,7 +3863,6 @@ def _open_intelligence_engine(ctx: FactoryContext, logger: Any, approval_service
     """装配 DecisionIntelligence (延迟导入 intelligence 包 — Removal Isolation:
     删除 intelligence/ 不影响本模块加载, 同 product/provider 延迟导入模式)。"""
     from ai_factory_os.services.learning.decision import DecisionIntelligence
-
     from ai_factory_os.services.learning.store import DecisionStore
 
     return DecisionIntelligence(
@@ -3646,7 +3943,6 @@ def _build_decision_context(args: Any) -> dict:
     context_file = getattr(args, "context", None)
     if context_file:
         import json
-
         from pathlib import Path
 
         path = Path(context_file)
@@ -3702,7 +3998,6 @@ def cmd_intelligence_decision_create(ctx: FactoryContext, args: Any) -> dict:
     product Artifact id 作为 9c 审批绑定点 (仅高风险决策提交请求)。
     """
     from ai_factory_os.services.learning.decision import DecisionIntelligenceError, NoEvidenceError
-
     from ai_factory_os.services.learning.types import DecisionContext
 
     with ctx.logger_scope() as logger:
@@ -3840,15 +4135,17 @@ def cmd_intelligence_recommend(ctx: FactoryContext, args: Any) -> dict:
     - 发 intelligence.recommendation.* 事件链 (started → candidate.evaluated×N
       → explained → completed; 落库时含 recommendation.created)。
     """
-    from ai_factory_os.services.learning.types import RecommendationContext
-
-    from ai_factory_os.services.learning.recommend import RecommendationEngine, RecommendationEngineError
-
     from ai_factory_os.services.learning.decision import DecisionIntelligenceError
-
-    from ai_factory_os.services.learning.store import (
-        DecisionStore, ExperienceStore, RecommendationStore,
+    from ai_factory_os.services.learning.recommend import (
+        RecommendationEngine,
+        RecommendationEngineError,
     )
+    from ai_factory_os.services.learning.store import (
+        DecisionStore,
+        ExperienceStore,
+        RecommendationStore,
+    )
+    from ai_factory_os.services.learning.types import RecommendationContext
 
     with ctx.logger_scope() as logger:
         approval_service = None
@@ -3899,7 +4196,6 @@ def _open_experience_analyzer(ctx: FactoryContext, logger: Any):
     删除 intelligence/ 不影响模块加载, 命令调用时响亮失败, 同 product/provider
     模式)。"""
     from ai_factory_os.services.learning.experience import ExperienceAnalyzer
-
     from ai_factory_os.services.learning.store import ExperienceStore
 
     return ExperienceAnalyzer(
@@ -3949,7 +4245,6 @@ def cmd_intelligence_experience_evaluate(ctx: FactoryContext, args: Any) -> dict
     - 只读评估: 不触发任何任务/Provider 切换/执行 (经验分析 ≠ 自我修改)。
     """
     from ai_factory_os.services.learning.evaluate import TaskEvaluator
-
     from ai_factory_os.services.learning.types import TaskRequirement
 
     with ctx.logger_scope() as logger:
@@ -3988,7 +4283,11 @@ def _open_console_service(ctx: FactoryContext) -> Any:
     from ai_factory_os.infrastructure.events.store import EventStore
     from ai_factory_os.infrastructure.llm.providers.registry import ProviderRegistry
     from ai_factory_os.plugins.agents.registry import AgentRegistry
-    from ai_factory_os.services.learning.store import DecisionStore, ExperienceStore, RecommendationStore
+    from ai_factory_os.services.learning.store import (
+        DecisionStore,
+        ExperienceStore,
+        RecommendationStore,
+    )
     from ai_factory_os.services.metrics.console_view import ConsoleView
     from ai_factory_os.services.organization.projects import ProjectStore
     from ai_factory_os.services.work.product.store import ProductStore
@@ -4236,7 +4535,7 @@ def _open_exec_cli() -> Any:
     if str(pkg_dir) not in sys.path:
         sys.path.insert(0, str(pkg_dir))
     try:
-        import exec.cli  # noqa: F401
+        import exec.cli
 
         return exec.cli
     except ImportError:
@@ -4360,50 +4659,169 @@ def cmd_provider_add(ctx: FactoryContext, args: Any) -> dict:
     # ② key 落环境（★ 不进 providers.json）
     key_written = ""
     if key:
-        key_written = _write_env_key(env_name, key)
+        key_written = _write_env_key(env_name, key, root=ctx.root)
         os.environ[env_name] = key            # 本次进程内立即可用（便于试连）
-    have_key = bool(os.environ.get(env_name))
+    have_key = bool(os.environ.get(env_name)) or bool(_read_env_key(ctx.root, env_name))
 
-    # ③ 试连（可选: --skip-test 跳过）
-    smoke: dict[str, Any] = {"skipped": True}
-    if have_key and not bool(getattr(args, "skip_test", False)):
-        try:
-            from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+    # ③ 落库 + **可选真实试连**（★ P0.2: 不再硬编码成功）
+    #
+    # 两处状态必须分开报, 不许混:
+    #   SAVED              = providers.json 写入成功（本地事实）
+    #   CREDENTIAL_PRESENT = 能解析出 key（本地事实）
+    #   CONNECTION_SUCCESS = 真实 HTTP 请求有响应（远端事实 ← 只有它算"通了"）
+    #   MODEL_CALL_SUCCESS = 真实模型返回了内容（远端事实 ← 最高级）
+    #   FAILED / BLOCKED   = 明确失败 / 无法验证
+    status: list[str] = []
+    smoke: dict[str, Any] = {"attempted": False}
+    try:
+        from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
 
-            plane = LLMControlPlane(ctx.root / "providers.json")
-            plane.add_provider(pid, base_url=base_url, models=models,
-                               env_ref=f"env:{env_name}", display=pid)
-            smoke = {"attempted": True, "ok": True,
-                     "note": "已落库; 用 `factory provider test " + pid + "` 做一次真实冒烟"}
-        except Exception as exc:  # noqa: BLE001 — 诚实报告
-            smoke = {"attempted": True, "ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        plane = LLMControlPlane(ctx.root / "providers.json")
+        plane.add_provider(pid, base_url=base_url, models=models,
+                           env_ref=f"env:{env_name}", display=pid)
+        status.append("SAVED")
+        # ★ 同步登记到 catalog（执行/看板/派工读的是它）——否则 `run --plan` 解析不到
+        _sync_provider_catalog(ctx, pid, base_url=base_url, models=models)
+    except Exception as exc:  # noqa: BLE001 — 诚实报告
+        raise CliError(f"写入 provider 失败: {exc}", exit_code=1) from exc
+
+    if have_key:
+        status.append("CREDENTIAL_PRESENT")
     else:
-        try:
-            from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+        status.append("BLOCKED")     # 无 key: 连不上是必然, 不该报"成功"
 
-            LLMControlPlane(ctx.root / "providers.json").add_provider(
-                pid, base_url=base_url, models=models, env_ref=f"env:{env_name}", display=pid)
+    skip = bool(getattr(args, "skip_test", False)) or not have_key
+    if skip:
+        smoke = {"attempted": False,
+                 "reason": ("--skip-test" if getattr(args, "skip_test", False)
+                            else "没有 key ⇒ 无法发起真实请求")}
+    else:
+        # 真连：走与 chat 完全相同的 streaming 路径（同一个解析器 + 同一个端点）
+        smoke = {"attempted": True}
+        try:
+            from ai_factory_os.infrastructure.llm.providers import streaming as _st
+
+            # key 刚写进 .env, 但本次进程要能读到
+            if key:
+                try:
+                    _st.load_env(ctx.root)  # 预热（不影响解析，解析从文件读）
+                except Exception:  # noqa: BLE001
+                    pass
+            _r = _st.stream_chat(ctx.root, [{"role": "user", "content": PROVIDER_SMOKE_INSTRUCTION}],
+                                 provider_id=pid, timeout=int(getattr(args, "timeout", 90) or 90))
+            if _r.get("ok") and str(_r.get("content") or "").strip():
+                status.append("CONNECTION_SUCCESS")
+                status.append("MODEL_CALL_SUCCESS")
+                smoke.update({"ok": True, "reply": str(_r.get("content"))[:200],
+                              "model": _r.get("model") or ""})
+            else:
+                err = str(_r.get("error") or "no content")
+                # 400/401/403 是"连上了但被拒" ⇒ CONNECTION_SUCCESS + FAILED(模型调用)
+                if any(k in err for k in ("401", "403", "400", "404")):
+                    status.append("CONNECTION_SUCCESS")
+                status.append("FAILED")
+                smoke.update({"ok": False, "error": err})
         except Exception as exc:  # noqa: BLE001
-            raise CliError(f"写入 provider 失败: {exc}", exit_code=1) from exc
+            status.append("FAILED")
+            smoke.update({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
 
     return {
         "provider": pid, "base_url": base_url, "models": models,
         "env_ref": f"env:{env_name}", "key_source": key_written or ("已在环境中" if have_key else "未提供"),
-        "smoke": smoke,
-        "next": f"factory provider test {pid}  # 真调一次确认可用",
+        "status": status, "smoke": smoke,
+        "next": ("无需操作（已真连成功）" if "MODEL_CALL_SUCCESS" in status
+                 else f"factory provider test {pid}  # 真调一次确认可用"),
     }
 
 
-def _write_env_key(env_name: str, key: str) -> str:
-    """把 key 写进 **factory 自己的** `~/.factory/.env`（权限 600）。
+def _read_env_key(root: Path | str, env_name: str) -> str:
+    """从 `<root>/.env` 读 key（只返回值给内部使用, 不打印）。"""
+    try:
+        from ai_factory_os.infrastructure.llm.providers.streaming import load_env
+
+        return str(load_env(root).get(env_name) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def cmd_provider_use(ctx: FactoryContext, args: Any) -> dict:
+    """factory provider use <id> — 切换默认 provider。
+
+    ★ P0.2: 系统里"默认 provider"原本有两个来源 ——
+      · `providers.json` 的 `fallback_chain[0]`（chat / 执行 真正用的）
+      · `providers/catalog.json` 的 `default`（list 的星号标的）
+      ⇒ 改一个另一个不动, 用户切了却没生效（实测复现）。
+    本命令把两者**一起写**，并把 `providers.json` 作为权威（先写它，catalog 跟随）。
+    """
+    pid = str(getattr(args, "provider_id", "") or "").strip()
+    if not pid:
+        raise CliError("缺少 provider id", exit_code=2)
+    from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+    plane = LLMControlPlane(ctx.root / "providers.json")
+    if plane.get_provider(pid) is None:
+        raise CliError(
+            f"provider 不存在: {pid}（先 `factory provider add` 或 `provider list` 看有哪些）",
+            exit_code=7,
+        )
+    # 权威: 把目标放到降级链首位（selected_provider_id 取 order[0]）
+    old = list(plane.fallback_chain() or [])
+    new_chain = [pid] + [p for p in old if p != pid]
+    plane.set_fallback_chain(new_chain)
+    # ★ P-054: 默认值的**唯一权威**就是上面这条 fallback_chain（providers.json）。
+    #   不再同步写 catalog.default —— 双写会产生"一边成功一边失败"的分叉状态 ✗
+    return {
+        "ok": True, "default": pid, "fallback_chain": new_chain,
+        "previous_chain": old,
+        "note": "已切换（providers.json.fallback_chain[0] 是默认值的唯一来源）",
+    }
+
+
+def _sync_provider_catalog(ctx: FactoryContext, pid: str, *, base_url: str = "",
+                           models: list[str] | None = None) -> None:
+    """把 `providers.json` 的 provider **同步登记进 catalog**（执行路径读的是它）。
+
+    ★ P0.2 根因: 两套存储本来就该是"配置(providers.json) + 元数据目录(catalog.json)",
+      但 `provider add` 只写前者 ⇒ `ProviderStore.default()` 永远 None ⇒
+      `run --plan` 的 `_resolve_execution_provider` 解析不到, 回退硬编码 anthropic。
+      ⇒ 用户配的 deepseek 在**执行路径**上等于没配。
+    本函数是"一次写入、两处登记"的连接点（不新建第三套存储）。
+    """
+    try:
+        from providers.store import ProviderStore  # type: ignore[import-not-found]
+        from providers.types import ProviderDefinition  # type: ignore[import-not-found]
+
+        store = ProviderStore(Path(ctx.root) / "providers")
+        store.save_definition(ProviderDefinition(
+            id=pid, name=pid, type="cloud",
+            description="configured via `factory provider add`",
+            capabilities=["chat", "generation"],
+            models=list(models or []),
+            metadata={"base_url": base_url, "source": "providers.json"},
+        ))
+        # ★ P-054: 首次默认判断走**唯一权威** `providers.json.fallback_chain`
+        #   （不再读 catalog.default —— 那是历史字段, 不作事实）
+        from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+        plane = LLMControlPlane(Path(ctx.root) / "providers.json")
+        if plane.default_provider_id() is None:      # 链空 ⇒ 首个成为默认
+            plane.set_fallback_chain([pid])
+    except Exception:  # noqa: BLE001 — 目录层不可用不该阻断主流程（诚实降级）
+        pass
+
+
+def _write_env_key(env_name: str, key: str, root: Path | str | None = None) -> str:
+    """把 key 写进 **factory 自己的** `<root>/.env`（权限 600）。
 
     ★ 2026-09-21 修（Founder: 「配置不应该在 AI Factory OS 自己的配置文件么，和 .hermes/.env 有什么关系」）:
       原来写 `~/.hermes/.env` —— 那是 **Hermes（另一个系统）的地盘** ✗ 归属错,
       而 factory 自己的解析链（`_default_env_file()`）指向源码目录内的死路 ⇒ 写读不同源。
       约定: key 本体只存这里（600）; `providers.json` 只存 `env:VAR` 引用（不落明文）。
+    ★ P0.2 修: 原来硬编码 `Path.home()/.factory`, **不跟 --root** ⇒ 用 --root/隔离 HOME
+      时 key 写到别处, provider test 读不到。现在跟随 root。
     """
     try:
-        f = Path.home() / ".factory" / ".env"
+        f = Path(root) / ".env" if root is not None else Path.home() / ".factory" / ".env"
         f.parent.mkdir(parents=True, exist_ok=True)
         lines = f.read_text(encoding="utf-8").splitlines() if f.is_file() else []
         lines = [ln for ln in lines if not ln.startswith(f"{env_name}=")]
@@ -4445,17 +4863,41 @@ def cmd_provider_doctor(ctx: FactoryContext, args: Any) -> dict:
     for pid, c in provs.items():
         ref = str(getattr(c, "api_key_ref", "") or "")
         name = ref[4:] if ref.startswith("env:") else ""
-        has = bool(name and os.environ.get(name))
+        # ★ P0 修复: key 的真实来源有三处 —— 进程 env / `<root>/.env`（provider add 写这里）
+        #   / 凭证池。原检查只看 os.environ ⇒ `factory provider add` 刚把 key 写进 .env，
+        #   doctor 立刻报「未设置」，用户会以为自己配失败了（实测踩到）。
+        has = False
+        src = ""
+        if name and os.environ.get(name):
+            has, src = True, "进程环境变量"
+        elif name:
+            try:
+                from ai_factory_os.infrastructure.llm.providers.streaming import load_env
+
+                if load_env(ctx.root).get(name):
+                    has, src = True, f"{ctx.root}/.env"
+            except Exception:  # noqa: BLE001 — 读不到就按未设置
+                pass
         checks.append({"item": f"{pid}: key 已设置", "ok": has,
-                       "detail": (f"env:{name} " + ("已设置 ✓" if has else "**未设置** ⇒ 导出该环境变量"))
+                       "detail": (f"env:{name} " + (f"已设置 ✓（来源: {src}）" if has
+                                                     else "**未设置** ⇒ 导出该环境变量 或 `factory provider add`"))
                        if name else "未配置 api_key_ref"})
         bu = str(getattr(c, "base_url", "") or "")
         ms = list(getattr(c, "models", []) or [])
         checks.append({"item": f"{pid}: base_url + 模型齐全", "ok": bool(bu and ms),
                        "detail": f"{bu or '缺 base_url'} · {len(ms)} 个模型"})
 
-    checks.append({"item": "降级链已配置", "ok": bool(chain),
-                   "detail": ", ".join(chain) if chain else "空 ⇒ 主 provider 挂了会直接失败（建议配 1-2 个备用）"})
+    # ★ P0 修复: 只有一个 provider 时，"降级链为空"是**正常配置**，不该判成失败 ——
+    #   否则新用户配完第一个 provider 就看到一条红，误以为没配好。
+    #   只有 provider ≥2 且没配链时才提示（那时降级才有意义）。
+    _n_prov = len(provs)
+    if _n_prov >= 2:
+        checks.append({"item": "降级链已配置", "ok": bool(chain),
+                       "detail": ", ".join(chain) if chain
+                       else f"{_n_prov} 个 provider 但没配降级链 ⇒ 主挂了不会自动切（可选）"})
+    else:
+        checks.append({"item": "降级链（可选）", "ok": True,
+                       "detail": "只有 1 个 provider ⇒ 无需降级链（多配几个时再配）"})
     bad = [c for c in checks if not c["ok"]]
     return {"ok": not bad, "checks": checks,
             "summary": f"{len(checks) - len(bad)}/{len(checks)} 项通过",
@@ -4837,7 +5279,7 @@ def cmd_recover_plan(ctx: FactoryContext, args: Any) -> dict:
 
     try:
         live = live_node_ids(ctx.root, stale_after_sec=float(getattr(args, "stale_after", 1800.0) or 1800.0))
-    except Exception as exc:  # noqa: BLE001 — 读不到就说清, 不瞎动
+    except Exception as exc:
         raise CliError(f"读不到执行存储 ⇒ 不恢复（不能瞎动数据）: {type(exc).__name__}", exit_code=1) from exc
 
     resumed, busy = [], []
@@ -4970,7 +5412,8 @@ def _persist_analysis(root: Path, path: str, report: Any) -> str:
     import uuid as _uuid
 
     from ai_factory_os.services.organization.project_adoption import (
-        ProjectAdoptionStore, ProjectAnalysisRecord,
+        ProjectAdoptionStore,
+        ProjectAnalysisRecord,
     )
     from ai_factory_os.services.organization.projects import ProjectStore
 
@@ -5037,7 +5480,10 @@ def _record_experiences(root: Path, rep: Any) -> int:
     from ai_factory_os.services.execution.runtime.store import open_runtime_store
     from ai_factory_os.services.learning.store import ExperienceStore
     from ai_factory_os.services.learning.types import (
-        Evidence, EvidenceSource, ExperienceDomain, ExperienceRecord,
+        Evidence,
+        EvidenceSource,
+        ExperienceDomain,
+        ExperienceRecord,
     )
     from ai_factory_os.services.work import decomposition as _D
 
@@ -5077,9 +5523,9 @@ def _record_experiences(root: Path, rep: Any) -> int:
                 caps = []
             dur = 0.0
             try:
-                from datetime import datetime, timezone
+                from datetime import datetime
 
-                dur = max(0.0, (datetime.now(timezone.utc) - req.created_at).total_seconds())
+                dur = max(0.0, (datetime.now(UTC) - req.created_at).total_seconds())
             except Exception:  # noqa: BLE001
                 dur = 0.0
             exp.save(ExperienceRecord(
@@ -5116,7 +5562,10 @@ def _record_provider_experiences(root: Path) -> int:
     from ai_factory_os.infrastructure.llm.providers.usage import UsageStore
     from ai_factory_os.services.learning.store import ExperienceStore
     from ai_factory_os.services.learning.types import (
-        Evidence, EvidenceSource, ExperienceDomain, ExperienceRecord,
+        Evidence,
+        EvidenceSource,
+        ExperienceDomain,
+        ExperienceRecord,
     )
 
     try:

@@ -21,7 +21,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 #: 标准事件类型注册表 (S10-069 设计 §2 + S10-123 RAG_QUERY, 验收: 30+)
@@ -140,7 +140,28 @@ EVENT_TYPES: tuple[str, ...] = (
     "PLUGIN_REGISTERED",
     "PLUGIN_UNREGISTERED",
     "PLUGIN_STATUS_CHANGED",
+    "PLUGIN_CONFIGURATION_UPDATED",
     "PLUGIN_EXECUTED",
+    # T2-B-03: MCP Server 插件生命周期与工具调用事件
+    "MCP_SERVER_STARTED",
+    "MCP_SERVER_STOPPED",
+    "MCP_SERVER_START_FAILED",
+    "MCP_TOOL_DISCOVERED",
+    "MCP_TOOL_CALLED",
+    "MCP_TOOL_DENIED",
+    # T2-C-05A: MCP Server 安装生命周期事件（安装引擎 mcp_installer 使用）
+    # ★ 2026-11-22（T2-C-05A-H）: 安装引擎引用了这 9 个事件类型，但词表未登记
+    #   ⇒ AuditEvent.create() 抛 ValueError ⇒ 安装中途崩溃（strict 审计路径）。
+    #   这里补齐词表；审计内容与语义由 mcp_installer 决定，本处只做类型登记。
+    "MCP_INSTALL_STARTED",
+    "MCP_INSTALLED",
+    "MCP_INSTALL_FAILED",
+    "MCP_INSTALL_EVIDENCE_FAILED",
+    "MCP_INSTALL_ROLLBACK_FAILED",
+    "MCP_UPDATED",
+    "MCP_UPDATE_FAILED",
+    "MCP_UNINSTALLED",
+    "MCP_UNINSTALL_FAILED",
     # S32: Composition 事件
     "AGENT_PROFILE_BOUND",
     # S33: Performance Selection 事件
@@ -271,7 +292,7 @@ DEFAULT_WORKSPACE = None
 
 def _now_iso() -> str:
     """UTC 当前时间 ISO 格式 (事件时间戳)。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -405,7 +426,7 @@ class AuditEvent:
         metadata: Any = None,
         timestamp: str = "",
         previous_event_hash: str = "",
-    ) -> "AuditEvent":
+    ) -> AuditEvent:
         """工厂方法: 自动生成 audit_id (uuid4) + timestamp (UTC ISO)。
 
         event_type 非法 (不在 EVENT_TYPES) → ValueError (显式, 不静默 —
@@ -503,7 +524,7 @@ class AuditEvent:
         return payload
 
     @classmethod
-    def from_dict(cls, data: Any) -> "AuditEvent":
+    def from_dict(cls, data: Any) -> AuditEvent:
         """dict → AuditEvent (失败安全: 非 dict → 空事件; 缺失字段缺省)。"""
         if not isinstance(data, dict):
             return cls()
@@ -572,7 +593,7 @@ class AuditEvent:
             self.audit_id, self.hash_payload(), self.previous_event_hash
         )
 
-    def seal(self, previous_event_hash: str = "") -> "AuditEvent":
+    def seal(self, previous_event_hash: str = "") -> AuditEvent:
         """封存: 设置 previous_event_hash + 计算 event_hash → 返回自身。"""
         if not self.audit_id:
             # S10-069 修复: 封存时保证 audit_id 唯一 (append 直收实例时也生成)

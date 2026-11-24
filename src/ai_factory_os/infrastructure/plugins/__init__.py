@@ -4,8 +4,12 @@
 而本模块是【插件机制本身】—— 与业务无关的技术能力（换掉它业务逻辑不变）⇒ infrastructure ✓
 （2026-09-15 从 _pending_migration 归位）
 """
-from .kernel import (  # noqa: F401
-    get_plugin, list_plugins, register_plugin, bootstrap, plugin_status,
+from .kernel import (
+    bootstrap,
+    get_plugin,
+    list_plugins,
+    plugin_status,
+    register_plugin,
 )
 
-__all__ = ["get_plugin", "list_plugins", "register_plugin", "bootstrap", "plugin_status"]
+__all__ = ["bootstrap", "get_plugin", "list_plugins", "plugin_status", "register_plugin"]

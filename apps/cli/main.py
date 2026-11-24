@@ -9,11 +9,10 @@ event logs / status / validate。
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import json
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 # ★ 2026-09-15 修: 装上「旧名 → 新路径」别名桥（compat_aliases）—— 必须在任何 import 之前。
@@ -22,7 +21,6 @@ from typing import Any
 #   ⇒ console/org/exec 三类命令全误报"未安装"。
 #   实现封装在 ._aliases（import 它即完成 install）, 避免在 import 区中间插语句引发 E402。
 from . import _aliases  # noqa: F401  — 导入即 install 别名桥, 无导出符号
-
 from .commands import (
     CliError,
     cmd_agent_add,
@@ -30,20 +28,27 @@ from .commands import (
     cmd_agent_assignments,
     cmd_agent_list,
     cmd_agent_release,
-    cmd_checkpoint_create,
-    cmd_checkpoint_list,
     cmd_change_analyze,
     cmd_change_commits,
     cmd_change_evaluate,
+    cmd_change_plan,
     cmd_change_triggers_list,
     cmd_change_triggers_register,
     cmd_change_validate,
     cmd_change_workflows,
+    cmd_checkpoint_create,
+    cmd_checkpoint_list,
     cmd_console_approvals,
     cmd_console_dashboard,
     cmd_dashboard,
     cmd_demo_markpad,
     cmd_event_logs,
+    cmd_exec_approval_apply,
+    cmd_exec_approval_approve,
+    cmd_exec_approval_deny,
+    cmd_exec_approval_list,
+    cmd_exec_run,
+    cmd_exec_status,
     cmd_execution_list,
     cmd_execution_run,
     cmd_execution_status,
@@ -55,32 +60,11 @@ from .commands import (
     cmd_intelligence_experience_evaluate,
     cmd_intelligence_experience_list,
     cmd_intelligence_recommend,
+    cmd_knowledge_reindex,
+    cmd_knowledge_status,
     cmd_metrics,
     cmd_org_member_list,
     cmd_org_member_set,
-    cmd_project_docs,
-    cmd_project_org,
-    cmd_exec_approval_apply,
-    cmd_exec_approval_approve,
-    cmd_exec_approval_deny,
-    cmd_exec_approval_list,
-    cmd_exec_run,
-    cmd_exec_status,
-    cmd_project_list,
-    cmd_project_adopt,
-    cmd_knowledge_status,
-    cmd_change_plan,
-    cmd_knowledge_reindex,
-    cmd_project_show,
-    cmd_provider_list,
-    cmd_provider_show,
-    cmd_provider_test,
-    cmd_provider_usage,
-    cmd_provider_stats,
-    cmd_provider_compare,
-    cmd_provider_recommend,
-    cmd_provider_add,
-    cmd_provider_doctor,
     cmd_product_approval_decide,
     cmd_product_approval_history,
     cmd_product_approval_list,
@@ -98,13 +82,28 @@ from .commands import (
     cmd_product_workflow_resume,
     cmd_product_workflow_start,
     cmd_product_workflow_status,
+    cmd_project_adopt,
+    cmd_project_docs,
+    cmd_project_list,
+    cmd_project_org,
+    cmd_project_show,
+    cmd_provider_add,
+    cmd_provider_compare,
+    cmd_provider_doctor,
+    cmd_provider_use,
+    cmd_provider_list,
+    cmd_provider_recommend,
+    cmd_provider_show,
+    cmd_provider_stats,
+    cmd_provider_test,
+    cmd_provider_usage,
     cmd_recover,
     cmd_recover_plan,
+    cmd_run_plan,
     cmd_runtime_add,
     cmd_runtime_catalog_list,
     cmd_runtime_catalog_show,
     cmd_runtime_list,
-    cmd_run_plan,
     cmd_runtime_test,
     cmd_skill_add,
     cmd_skill_list,
@@ -124,18 +123,18 @@ from .commands import (
 )
 from .context import DEFAULT_ROOT, FactoryContext
 from .domains import architecture as _dom_architecture
-from .domains import chain as _dom_chain
 from .domains import audit as _dom_audit
+from .domains import chain as _dom_chain
 from .domains import conversation as _dom_conversation
+from .domains import decomposition as _dom_decomposition
 from .domains import governance as _dom_governance
 from .domains import metrics as _dom_metrics
-from .domains import decomposition as _dom_decomposition
 from .domains import operations as _dom_operations
 from .domains import organization as _dom_organization
 from .domains import platform as _dom_platform
 from .domains import validation as _dom_validation
 
-__all__ = ["main", "build_parser"]
+__all__ = ["build_parser", "main"]
 
 
 def _parse_optional_bool(v: str) -> bool:
@@ -210,9 +209,60 @@ def build_parser() -> Any:
     json_opt(m_scan)
     m_list = p_mcp_sub.add_parser("list", help="列出已注册的 MCP")
     json_opt(m_list)
-    m_test = p_mcp_sub.add_parser("test", help="测试 MCP 连接")
+    m_test = p_mcp_sub.add_parser(
+        "test", help="★ 真实连接 MCP Server（P-081: 不再返回固定 connected=false）")
     json_opt(m_test)
-    m_test.add_argument("mcp_id", help="MCP id")
+    m_test.add_argument("mcp_id", nargs="?", default=argparse.SUPPRESS,
+                        help="已注册插件 id（如 mcp.filesystem）；给了就读它的 configuration")
+    m_test.add_argument("--command", default=argparse.SUPPRESS,
+                        help="直接指定启动命令（未给 mcp_id 时使用，如 npx）")
+    m_test.add_argument("--arg", dest="mcp_args", action="append",
+                        default=argparse.SUPPRESS,
+                        help="启动参数，可重复（如 --arg -y --arg pkg@version --arg --read-only）")
+    m_test.add_argument("--timeout", type=float, default=argparse.SUPPRESS,
+                        help="单次协议请求超时秒数")
+    m_installed = p_mcp_sub.add_parser(
+        "installed", help="列出由安装器管理、带安装证据的 MCP Server")
+    json_opt(m_installed)
+    m_installation = p_mcp_sub.add_parser(
+        "installation", help="查看一个 MCP Server 的安装来源、版本与证据")
+    json_opt(m_installation)
+    m_installation.add_argument("plugin_id", help="安装记录 id")
+    m_install = p_mcp_sub.add_parser(
+        "install", help="安装 npm 包或已有本地 MCP Server 命令（真实探活）")
+    json_opt(m_install)
+    m_install.add_argument("plugin_id", help="要注册的 MCP plugin id")
+    m_install.add_argument("--source", choices=["npm", "local"], required=True)
+    m_install.add_argument("--package", default="", help="npm 包名（source=npm）")
+    m_install.add_argument("--version", default="", help="npm 版本（建议固定版本）")
+    m_install.add_argument("--command", dest="local_command", default="",
+                           help="本地可执行命令（source=local）")
+    m_install.add_argument("--arg", dest="server_args", action="append", default=[],
+                           help="Server 启动参数，可重复")
+    m_install.add_argument("--env", action="append", default=[],
+                           help="环境变量 KEY=VALUE，可重复（值不会出现在输出/审计中）")
+    m_install.add_argument("--permission", dest="permissions", action="append", default=[],
+                           help="read_files / write_files，可重复")
+    m_install.add_argument("--timeout", type=float, default=60.0,
+                           help="连接与单次协议请求超时秒数")
+    m_install.add_argument("--name", default="", help="显示名称")
+    m_update = p_mcp_sub.add_parser(
+        "update", help="安装新版本、探活成功后切换；失败回滚旧配置")
+    json_opt(m_update)
+    m_update.add_argument("plugin_id", help="安装记录 id")
+    m_update.add_argument("--source", choices=["npm", "local"], default=None)
+    m_update.add_argument("--package", default=None)
+    m_update.add_argument("--version", default=None)
+    m_update.add_argument("--command", dest="local_command", default=None)
+    m_update.add_argument("--arg", dest="server_args", action="append", default=None)
+    m_update.add_argument("--env", action="append", default=None)
+    m_update.add_argument("--permission", dest="permissions", action="append", default=None)
+    m_update.add_argument("--timeout", type=float, default=None)
+    m_update.add_argument("--name", default=None)
+    m_uninstall = p_mcp_sub.add_parser(
+        "uninstall", help="停止、注销并删除安装器管理的文件（不删共享缓存）")
+    json_opt(m_uninstall)
+    m_uninstall.add_argument("plugin_id", help="安装记录 id")
 
     p_disc = sub.add_parser(
         "discover", help="扫描本机可用的外部能力 (AI CLI / MCP / 项目)"
@@ -220,12 +270,83 @@ def build_parser() -> Any:
     json_opt(p_disc)
     p_disc.add_argument("what", nargs="?", default="all",
                         choices=["all", "ai-clis", "mcp", "projects"], help="扫描对象")
+    # ★ P0 修复: README「快速开始」第 2 步和帮助中心都写着 `factory doctor`,
+    #   但顶层没有这个命令（只有 `factory provider doctor`）⇒ 新用户第一条自检命令就撞墙。
+    #   加顶层别名，直接复用已有的 cmd_provider_doctor（不新写体检逻辑）。
+    p_doctor = sub.add_parser(
+        "doctor", help="环境体检: 运行环境 / Root / 配置 / 数据 / 依赖 / 服务 / Provider",
+        description="只读系统诊断（不修、不装、不初始化）。"
+                    "检查 F1-01~F1-07 七大类；输出统一 DiagnosticResult。"
+                    "退出码: 0=全部正常 1=有警告 2=有失败 3=诊断无法完成。"
+                    "旧行为（只看 provider）用 --provider-only。")
+    json_opt(p_doctor)
+    p_doctor.add_argument(
+        "--category", "-c", action="append", default=None,
+        choices=["F1-01", "F1-02", "F1-03", "F1-04", "F1-05", "F1-06", "F1-07"],
+        help="只检查指定类别（可重复）")
+    p_doctor.add_argument("--port", type=int, default=8011,
+                          help="服务检查用端口（默认 8011）")
+    p_doctor.add_argument("--provider-only", action="store_true",
+                          help="只看 LLM Provider（F-1 之前的旧行为）")
+    p_doctor.add_argument("--verbose", "-v", action="store_true",
+                          help="显示每项 details")
+    # ★ F-2: factory repair —— 修复 Factory 自身可确定的问题
+    #   Plan / Execute 分离是硬契约：本命令**从不**自动执行，必须显式 --plan-id。
+    p_repair = sub.add_parser(
+        "repair",
+        help="修复 Factory 自身可确定的问题（计划 → 授权 → 执行 → 验证）",
+        description="安全修复：基于 `factory doctor` 的真实诊断生成计划，"
+                    "经显式授权后执行，执行前后各跑一次诊断作验证。"
+                    "**不会**修复数据库损坏、用户配置、凭据、业务数据 —— 那些只报告建议。"
+                    "Repair ≠ Reset ≠ Uninstall；不含任何 shell 执行或任意路径删除。")
+    json_opt(p_repair)
+    p_repair.add_argument(
+        "repair_command", nargs="?", default="plan",
+        choices=["plan", "execute", "actions", "status"],
+        help="plan=生成修复计划(默认) · execute=执行计划 · actions=列出已注册动作 · status=查看能力")
+    p_repair.add_argument("--plan-id", default="",
+                          help="execute 时必填：要执行的计划 ID")
+    p_repair.add_argument("--check", action="append", default=None,
+                          help="只针对某些 check_id 生成计划（可重复）")
+    p_repair.add_argument("--dry-run", action="store_true",
+                          help="只演示将做什么，不修改任何文件")
+    p_repair.add_argument("--approved-by", default="",
+                          help="高风险动作必需：审批人标识")
+    # ★ F-3: factory uninstall —— 安全卸载 Factory 程序
+    #   铁律：Uninstall ≠ Reset。默认**绝不删除 ~/.factory 用户数据**。
+    p_uninstall = sub.add_parser(
+        "uninstall",
+        help="安全卸载 Factory 程序（默认保留 ~/.factory 用户数据）",
+        description="基于 pip 的 RECORD 权威记录确定归属，只删除本产品的文件。"
+                    "**永远不会删除 ~/.factory**（Company/Project/Task/Provider/Plugin 等业务数据）。"
+                    "未在 RECORD 中的文件一律视为未知归属，不删除。"
+                    "计划与执行分离：必须显式 --plan-id --confirm。")
+    json_opt(p_uninstall)
+    p_uninstall.add_argument(
+        "uninstall_command", nargs="?", default="plan",
+        choices=["plan", "info", "execute", "capabilities"],
+        help="info=安装信息 · plan=生成卸载计划(默认) · execute=执行 · capabilities=能力边界")
+    p_uninstall.add_argument("--plan-id", default="",
+                             help="execute 时必填")
+    p_uninstall.add_argument("--confirm", action="store_true",
+                             help="执行前必须显式确认（无 --force 绕过）")
+    p_uninstall.add_argument("--dry-run", action="store_true",
+                             help="只演示将删除什么")
+    p_uninstall.add_argument("--python", default="",
+                             help="指定要卸载的安装所在 Python（默认当前解释器）")
     p_init = sub.add_parser(
         "init", help="初始化工厂: 目录骨架 + 事件库 (幂等)",
         description="初始化工厂数据目录（默认 ~/.factory）: 建目录骨架 + 事件库, 并发一条 system.init。"
                     "幂等 —— **任何命令都会自动建目录**, 所以不跑本命令也能直接用; 它的用途是"
                     "首次安装后确认环境、或想显式留一条 init 事件时。")
     json_opt(p_init)
+    # ★ P0 修复: install.sh --deploy 调的是 `factory init --non-interactive`, 而本命令
+    #   原先不收任何参数 ⇒ argparse 直接报 unrecognized arguments (安装脚本第 6 步必挂)。
+    #   兼容参数: 接受但仍幂等、非交互 (本命令本来就不提问)。
+    p_init.add_argument("--non-interactive", action="store_true",
+                        help="非交互模式（兼容 install.sh；本命令本就不提问，仅吞掉此参数）")
+    p_init.add_argument("--provider", default=None,
+                        help="（兼容 install.sh）仅提示用: 配 provider 请用 `factory provider add`")
 
     # factory start —— 启动 AI Factory OS（进入交互式 CLI）
     p_start = sub.add_parser(
@@ -234,6 +355,39 @@ def build_parser() -> Any:
                     "help 看帮助中心 · exit/q 离开 · ↑↓ 翻历史。"
                     "非终端输入（管道/脚本）⇒ 逐行执行后退出。")
     json_opt(p_start)
+    # ★ P0 修复: install.sh --deploy 调 `factory start --no-browser` 并去探 /health。
+    #   --serve 是真入口: 起受 Bearer Token 保护的 Web/API 服务 (等价 factory serve)。
+    p_start.add_argument("--serve", action="store_true",
+                         help="改为启动受保护的 Web/API 服务（不进入交互式 CLI；健康检查 /api/health）")
+    p_start.add_argument("--no-browser", action="store_true",
+                         help="不自动打开浏览器（兼容 install.sh；服务模式本就不开浏览器）")
+    p_start.add_argument("--root", dest="start_root", default=None,
+                         help="--serve 时的数据根（覆盖全局 --root）")
+    p_start.add_argument("--port", type=int, default=8011, help="--serve 时的端口（默认 8011）")
+    p_start.add_argument("--host", default="127.0.0.1", help="--serve 时的绑定地址（默认只绑本机）")
+    # ★ F-4: 后台守护模式（配合 stop / status / restart 使用）
+    p_start.add_argument("--daemon", action="store_true",
+                         help="后台运行服务（立即返回；用 factory status/stop 管理）。"
+                              "进程身份由 (pid, starttime, root, port) 四元组校验")
+
+    # factory stop —— 安全停止后台服务
+    p_stop = sub.add_parser(
+        "stop", help="停止后台运行的 Factory 服务（安全：只停本 Root 自己的进程）",
+        description="优雅停止（SIGTERM）。仅在确认进程属于本 Root 时才操作；"
+                    "身份无法确认则拒绝，绝不 kill 其他进程。"
+                    "SIGTERM 超时后才 SIGKILL，并记录原因。幂等：没在跑返回 ALREADY_STOPPED。")
+    json_opt(p_stop)
+    p_stop.add_argument("--timeout", type=float, default=15.0,
+                        help="优雅停止等待秒数（超时后才 SIGKILL，默认 15）")
+
+    # factory restart —— Stop → Verify → Start → Verify
+    p_restart = sub.add_parser(
+        "restart", help="安全重启 Factory 服务（Stop 失败则不 Start）",
+        description="先安全停止并验证端口释放，再重新启动并验证健康。"
+                    "任一阶段失败都会中止并如实报告。")
+    json_opt(p_restart)
+    p_restart.add_argument("--port", type=int, default=8011)
+    p_restart.add_argument("--host", default="127.0.0.1")
 
     # factory help —— 中文帮助中心（按角色: 老板/产品/开发/运维）
     p_help = sub.add_parser("help", help="中文帮助中心（按角色: 老板/产品/开发/运维）",
@@ -277,6 +431,9 @@ def build_parser() -> Any:
                                     "(发 system.status_viewed; --project 只看某个项目 ✓)")
     _p_status_top.add_argument("--project", default="",
                                help="★ 只看该项目（P-xxx / 项目名 / 片段 ✓）")
+    # ★ F-4: --service 查看**服务进程**状态（与工厂总览区分）
+    _p_status_top.add_argument("--service", action="store_true",
+                               help="查看 Factory 服务进程状态（含 PID/端口/健康），只读")
     json_opt(_p_status_top)
 
     # factory validate
@@ -428,7 +585,7 @@ def build_parser() -> Any:
     p_run.add_argument("--requirement", default="", help="验收标准/约束")
     p_run.add_argument("--employee", default=None, help="员工 ID (org store 解析)")
     p_run.add_argument("--agent", default=None, help="Agent 实例 ID (默认 developer-1)")
-    p_run.add_argument("--provider", default=None, help="Provider id (默认 anthropic)")
+    p_run.add_argument("--provider", default=None, help="Provider id（缺省由统一路由决定）")
     p_run.add_argument("--test-cmd", default=None, help="沙箱内测试命令 (验证)")
     p_run.add_argument("--json", action="store_true", help="输出结构化 JSON")
     # ★ --plan: 按拓扑序跑整棵任务树（第 1 刀; 走 scheduler 平面）
@@ -570,6 +727,10 @@ def build_parser() -> Any:
     pv_add.add_argument("--skip-test", action="store_true", help="跳过试连")
     pv_doctor = pvsub.add_parser("doctor", help="体检: key/端点/模型/降级链")
     json_opt(pv_doctor)
+    # ★ P0.2: provider use —— 切换默认 provider（唯一权威写入点）
+    pv_use = pvsub.add_parser("use", help="切换默认 provider（写入 providers.json 降级链首项）")
+    json_opt(pv_use)
+    pv_use.add_argument("provider_id", help="要设为默认的 Provider ID")
     p_pv_list = pvsub.add_parser("list", help="Provider 目录列表 (发 provider.viewed)")
     json_opt(p_pv_list)
     p_pv_list.add_argument("--type", default=None, help="按类型过滤 (cloud/local/agent)")
@@ -585,6 +746,124 @@ def build_parser() -> Any:
     p_pv_test.add_argument("--prompt", default=None,
                            help="冒烟提示词 (默认: Reply with exactly: OK)")
     p_pv_test.add_argument("--model", default=None, help="模型 (默认 Provider 默认模型)")
+    # ★ 2026-11-21（LLM Provider/Model 管理 v1）: 生命周期补齐
+    #   注意: 上面的 list/show 走"provider 目录视图"（hermes + 注册定义）;
+    #   下面这批走 **providers.json 运行时权威**（管理视角), 两者并列、互不取代 ✓
+    p_pv_update = pvsub.add_parser("update", help="★ 修改 Provider 配置（字段+Secret 引用校验）")
+    json_opt(p_pv_update)
+    p_pv_update.add_argument("provider_id", help="Provider ID")
+    p_pv_update.add_argument("--base-url", default=None, help="新的 OpenAI 兼容端点")
+    p_pv_update.add_argument("--models", default=None, help="模型名, 逗号分隔（覆盖）")
+    p_pv_update.add_argument("--env", default=None, help="Secret 引用环境变量名（只存 env:NAME）")
+    # ★ 2026-11-21: 补 --metadata（原来 CLI 没暴露，`--metadata` 传进来会被 argparse 忽略,
+    #   命令却成功退出 ⇒ 用户以为改了配置、其实什么都没写。这类"静默无操作"必须杜绝）
+    p_pv_update.add_argument("--metadata", default=None,
+                             help='Provider 元数据 JSON（如 \'{"display":"x","extra_body":{}}\'）')
+    p_pv_enable = pvsub.add_parser("enable", help="★ 启用 Provider（恢复可被选中）")
+    json_opt(p_pv_enable)
+    p_pv_enable.add_argument("provider_id", help="Provider ID")
+    p_pv_disable = pvsub.add_parser(
+        "disable", help="★ 禁用 Provider（之后新请求不再选中它）")
+    json_opt(p_pv_disable)
+    p_pv_disable.add_argument("provider_id", help="Provider ID")
+    p_pv_remove = pvsub.add_parser(
+        "remove", help="★ 移除 Provider（有引用保护; 被引用需 --force）")
+    json_opt(p_pv_remove)
+    p_pv_remove.add_argument("provider_id", help="Provider ID")
+    p_pv_remove.add_argument("--force", action="store_true",
+                             help="解除引用并删除（会摘掉 fallback 与归属模型）")
+    p_pv_fallback = pvsub.add_parser(
+        "fallback", help="★ 查看/设置 fallback 链（只允许有效且启用的 Provider）")
+    json_opt(p_pv_fallback)
+    p_pv_fallback.add_argument("chain", nargs="?", default="",
+                               help="新的降级链, 逗号分隔（留空=只查看）")
+
+    # ★ 2026-11-21: factory model —— Model 管理（复用 ModelCatalog，不新建实体）
+    p_model = sub.add_parser(
+        "model", help="LLM Model 管理: list/show/register/update/enable/disable/remove/test/capabilities/consistency")
+    json_opt(p_model)
+    pmsub = p_model.add_subparsers(dest="model_command", required=True)
+    pm_list = pmsub.add_parser("list", help="★ 模型列表（可只列某 Provider）")
+    json_opt(pm_list)
+    pm_list.add_argument("--provider", default="", help="只列该 Provider 的模型")
+    pm_list.add_argument("--all", action="store_true", help="含已禁用的模型")
+    pm_show = pmsub.add_parser("show", help="★ 模型详情")
+    json_opt(pm_show)
+    pm_show.add_argument("model_id", help="模型 id")
+    pm_show.add_argument("--provider", default="", help="按 Provider 精确匹配（同名模型用）")
+    pm_reg = pmsub.add_parser("register", help="★ 注册模型（归属 Provider 须已存在）")
+    json_opt(pm_reg)
+    pm_reg.add_argument("model_id", help="模型 id")
+    pm_reg.add_argument("--provider", required=True, help="归属 Provider id")
+    pm_reg.add_argument("--capabilities", default="", help="能力, 逗号分隔（code,chat,reasoning…）")
+    pm_reg.add_argument("--context-window", type=int, default=None, help="上下文长度 (tokens)")
+    pm_reg.add_argument("--cost-input", type=float, default=None, help="输入价 USD/1K tokens")
+    pm_reg.add_argument("--cost-output", type=float, default=None, help="输出价 USD/1K tokens")
+    pm_upd = pmsub.add_parser("update", help="★ 更新模型元数据")
+    json_opt(pm_upd)
+    pm_upd.add_argument("model_id", help="模型 id")
+    pm_upd.add_argument("--capabilities", default=None, help="能力, 逗号分隔")
+    pm_upd.add_argument("--context-window", type=int, default=None, help="上下文长度")
+    pm_upd.add_argument("--cost-input", type=float, default=None, help="输入价 USD/1K")
+    pm_upd.add_argument("--cost-output", type=float, default=None, help="输出价 USD/1K")
+    for _act, _help in (("enable", "★ 启用模型（与 Provider 开关独立）"),
+                        ("disable", "★ 禁用模型")):
+        _p = pmsub.add_parser(_act, help=_help)
+        json_opt(_p)
+        _p.add_argument("model_id", help="模型 id")
+    pm_rm = pmsub.add_parser("remove", help="★ 移除模型（有引用保护）")
+    json_opt(pm_rm)
+    pm_rm.add_argument("model_id", help="模型 id")
+    pm_rm.add_argument("--force", action="store_true",
+                       help="解除引用并删除（会同时从 providers.json.models 摘掉）")
+    pm_test = pmsub.add_parser("test", help="★ 模型真实调用测试（区分四类失败）")
+    json_opt(pm_test)
+    pm_test.add_argument("model_id", help="模型 id")
+    pm_test.add_argument("--provider", default="", help="归属 Provider（同名模型时必填）")
+    pm_cap = pmsub.add_parser(
+        "capabilities", help="★ 能力报告（claimed/declared/discovered/verified 四层）")
+    json_opt(pm_cap)
+    pm_cap.add_argument("model_id", help="模型 id")
+    pm_cap.add_argument("--provider", default="", help="归属 Provider")
+    pm_cons = pmsub.add_parser(
+        "consistency", help="★ 一致性检查: providers.json 声明 vs models.json 登记")
+    json_opt(pm_cons)
+    # ★ 2026-11-22（D3）: Capability 契约校验（三来源 vs 唯一词表）
+    pm_vocab = pmsub.add_parser(
+        "vocabulary", help="★ Capability 契约校验: models.json / Provider 估算矩阵 / GENERATION_TYPES")
+    json_opt(pm_vocab)
+    # ★ 2026-11-21（Capability Verification v1）: 真实能力验证 + 记录查询
+    pm_verify = pmsub.add_parser(
+        "verify", help="★ 真实调用验证某项能力（chat/streaming/tool_calling），落 ver-*/EVD-*")
+    json_opt(pm_verify)
+    pm_verify.add_argument("model_id", help="模型 id")
+    pm_verify.add_argument("--provider", required=True, help="归属 Provider id")
+    pm_verify.add_argument("--capability", default="chat",
+                           choices=["chat", "streaming", "tool_calling",
+                                    "json_mode", "structured_output", "json_prompt",
+                                    "all"],
+                           help="要验证的能力（all = 全部跑；json_prompt 仅作对照）")
+    pm_verify.add_argument("--note", default="", help="备注")
+    pm_vlist = pmsub.add_parser(
+        "verifications", help="★ 查模型能力验证记录（含过期判定）")
+    json_opt(pm_vlist)
+    pm_vlist.add_argument("--provider", default="", help="按 Provider 过滤")
+    pm_vlist.add_argument("--model", default="", help="按模型过滤")
+    pm_vlist.add_argument("--capability", default="", help="按能力过滤")
+    pm_vlist.add_argument("--fresh-only", action="store_true", help="只列未过期记录")
+    # ★ 2026-11-22（N-14）: Provider 模型发现（只读观察，不改任何配置）
+    pm_disc = pmsub.add_parser(
+        "discover", help="★ 发现 Provider 实际提供的模型（GET /models，只读，不注册不启用）")
+    json_opt(pm_disc)
+    pm_disc.add_argument("--provider", required=True, help="要发现的 Provider id")
+    pm_disc.add_argument("--timeout", type=int, default=20, help="请求超时秒数")
+    pm_dlist = pmsub.add_parser("discovery", help="★ 查模型发现历史")
+    json_opt(pm_dlist)
+    pm_dlist.add_argument("discovery_action", nargs="?", default="list",
+                          choices=["list", "latest"], help="list=历史 / latest=当前观察")
+    pm_dlist.add_argument("--provider", default="", help="按 Provider 过滤")
+    pm_dlist.add_argument("--ok-only", action="store_true", help="只看成功的")
+    pm_dlist.add_argument("--limit", type=int, default=0, help="最多返回几条（0=全部）")
     # Phase 8B-2 (ADR-0024): 能力/成本/使用层读命令
     p_pv_usage = pvsub.add_parser(
         "usage", help="使用记录 (估算成本, 非真实计费; 发 provider.viewed)"
@@ -1096,8 +1375,10 @@ def build_parser() -> Any:
     p_understand.add_argument("path", help="项目路径 (目录)")
 
     # factory console (Phase 11A, ADR-0034: Human Console Layer — 统一只读视图)
-    p_serve = sub.add_parser("serve", help="一条命令起 API + 最小界面（只读; Ctrl-C 停）")
+    p_serve = sub.add_parser("serve", help="一条命令起受保护的 API + 最小界面（Ctrl-C 停）")
     json_opt(p_serve)
+    p_serve.add_argument("--root", dest="serve_root", default=None,
+                         help="数据根（覆盖全局 --root）")
     p_serve.add_argument("--port", type=int, default=8011, help="端口（默认 8011）")
     p_serve.add_argument("--host", default="127.0.0.1", help="绑定地址（默认只绑本机 ✓）")
     p_console = sub.add_parser(
@@ -1171,7 +1452,7 @@ def build_parser() -> Any:
     p_exec_run.add_argument("--requirement", default="", help="验收标准/约束")
     p_exec_run.add_argument("--employee", default=None, help="员工 ID (org store 解析)")
     p_exec_run.add_argument("--agent", default=None, help="Agent 实例 ID (默认 developer-1)")
-    p_exec_run.add_argument("--provider", default=None, help="Provider id (默认 anthropic)")
+    p_exec_run.add_argument("--provider", default=None, help="Provider id（缺省由统一路由决定）")
     p_exec_run.add_argument("--test-cmd", default=None, help="沙箱内测试命令 (验证)")
 
     # factory exec status
@@ -1287,6 +1568,29 @@ def _resolve_plan_id(ctx: FactoryContext, token: str) -> str:
         return tk
 
 
+def _cli_actor() -> str:
+    """★ RC-03: 终端操作者身份（审计 actor）。
+
+    CLI 是**用户在终端主动操作**，不能记为 system（那是后台任务）。
+    用操作系统登录名作为主体标识 —— 这是 CLI 能拿到的唯一稳定身份来源，
+    不伪造更具体的业务身份（如 company/project 用户）。
+    """
+    try:
+        import getpass
+
+        return getpass.getuser() or "cli-user"
+    except Exception:  # noqa: BLE001 — 无终端/无用户库时退化成固定标识
+        return "cli-user"
+
+
+def _cli_audit_context():
+    """★ RC-03: CLI 调用的审计上下文（user 主体）。"""
+    from ai_factory_os.infrastructure.plugins.kernel import AuditContext
+
+    return AuditContext(actor_type="user", actor_id=_cli_actor(),
+                        actor_asserted=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI 入口: 返回退出码 (console script 以返回值作为进程退出码)。"""
     # ★ 2026-09-21（Founder: "我需要如何进入 factory 的 cli"）: 空参**不再甩英文报错**,
@@ -1364,8 +1668,26 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = build_parser()
     args = parser.parse_args(_argv)
-    ctx = FactoryContext(args.root)
-    ctx.ensure_dirs()  # ADR-0002 决策 5: 所有命令幂等自建目录与 DB, 不强制先 init
+    _service_root = (
+        getattr(args, "serve_root", None)
+        or getattr(args, "start_root", None)
+        or getattr(args, "root", None)
+    )
+    ctx = FactoryContext(_service_root)
+    # ★ F-2: 只读命令豁免 ADR-0002 决策 5 的隐式 ensure_dirs。
+    #   原因（实测）：`factory doctor` / `factory repair` 的契约是**只读**，
+    #   而 ensure_dirs() 会创建 5 个目录 ⇒ 只读承诺在 CLI 入口被静默打破
+    #   （F-1 单测直接调 Doctor，绕过了 CLI，所以当时没发现）。
+    #   F-3/F-4 同理：uninstall 的计划/身份查询和 `status --service` 都不应
+    #   创建业务目录；uninstall execute 自己也不依赖这些目录。
+    #   其余命令保持原有幂等自建行为不变。
+    _command = str(getattr(args, "command", "") or "")
+    _readonly_invocation = (
+        _command in {"doctor", "repair", "uninstall"}
+        or (_command == "status" and bool(getattr(args, "service", False)))
+    )
+    if not _readonly_invocation:
+        ctx.ensure_dirs()  # ADR-0002 决策 5: 所有命令幂等自建目录与 DB, 不强制先 init
 
     # ★ 跨域装配（bootstrap/wiring.py —— SSoT §一: bootstrap 是唯一可 import 全部的层）。
     #   各域用 bind_lookups() 声明"我需要什么跨域能力", 但若没人注入, hook 永远为空:
@@ -1381,10 +1703,245 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "init":
             result = cmd_init(ctx)
+        elif args.command == "doctor":
+            # ★ F-1: 顶层 doctor 升级为**全系统只读诊断**（Dignose，不含 Repair）。
+            #   保留 --provider-only 回到 F-1 之前的语义（只看 LLM Provider）。
+            #   原有输出路径（_print_provider_setup）保持不变，避免破坏既有契约。
+            from types import SimpleNamespace as _NS
+
+            if getattr(args, "provider_only", False):
+                result = cmd_provider_doctor(
+                    ctx, _NS(provider_command="doctor", provider_id=None))
+            else:
+                from ai_factory_os.services.foundation.diagnose import Doctor
+                from ai_factory_os.services.foundation.diagnose import (
+                    exit_code as _dx,
+                )
+
+                _rep = Doctor(ctx.root).run(
+                    categories=getattr(args, "category", None),
+                    port=int(getattr(args, "port", 8011) or 8011),
+                )
+                if getattr(args, "json", False):
+                    print(json.dumps(_rep, ensure_ascii=False, indent=2))
+                else:
+                    _print_diagnose(_rep, verbose=bool(getattr(args, "verbose", False)))
+                return _dx(_rep["summary"])
+        elif args.command == "repair":
+            # ★ F-2: Repair —— 计划与执行严格分离，绝不自动执行
+            from ai_factory_os.services.foundation.repair import (
+                RepairService,
+                list_actions,
+            )
+
+            sub = str(getattr(args, "repair_command", "plan") or "plan")
+            as_json = bool(getattr(args, "json", False))
+
+            if sub == "actions":
+                acts = list_actions()
+                if as_json:
+                    print(json.dumps({"actions": acts}, ensure_ascii=False, indent=2))
+                else:
+                    print("\n  已注册的 Repair Action（唯一可执行集合）:\n")
+                    for a in acts:
+                        print(f"    {a['action_id']}  [{a['risk_level']}]  {a['name']}")
+                        print(f"      {a['description']}")
+                        print(f"      支持检查: {', '.join(a['supported_check_ids'])}")
+                    print()
+                return 0
+
+            if sub == "status":
+                acts = list_actions()
+                info = {"registered_actions": len(acts),
+                        "action_ids": [a["action_id"] for a in acts],
+                        "repair_is_not": ["Reset", "Uninstall", "Upgrade",
+                                          "Migration", "Rollback"]}
+                print(json.dumps(info, ensure_ascii=False, indent=2)
+                      if as_json else
+                      f"\n  Repair 能力: {len(acts)} 个已注册动作\n"
+                      f"  Actions: {', '.join(info['action_ids']) or '(无)'}\n"
+                      f"  ★ 不做: {', '.join(info['repair_is_not'])}\n")
+                return 0
+
+            svc = RepairService(ctx.root)
+
+            if sub == "plan":
+                plan = svc.plan(check_ids=getattr(args, "check", None))
+                pd = plan.to_dict()
+                if as_json:
+                    print(json.dumps(pd, ensure_ascii=False, indent=2))
+                else:
+                    _print_repair_plan(pd)
+                # 有可执行动作时返回 10，提示"需要显式 execute"
+                return 10 if pd["actionable"] else 0
+
+            if sub == "execute":
+                pid = str(getattr(args, "plan_id", "") or "")
+                if not pid:
+                    print("\n  ✗ 必须用 --plan-id 指定要执行的计划"
+                          "\n    先生成: factory repair plan\n", file=sys.stderr)
+                    return 2
+                res = svc.execute(
+                    pid,
+                    ctx={"dry_run": bool(getattr(args, "dry_run", False)),
+                         "approved_by": str(getattr(args, "approved_by", "") or "")},
+                    operator=str(getattr(args, "approved_by", "") or "cli"),
+                )
+                if as_json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                else:
+                    _print_repair_result(res)
+                if not isinstance(res, dict):
+                    return 2
+                return {"REPAIR_SUCCEEDED": 0, "REPAIR_PARTIALLY_SUCCEEDED": 1,
+                        "REPAIR_FAILED": 2, "PLAN_REJECTED": 2,
+                        "VERIFICATION_FAILED": 3,
+                        "REPAIR_SKIPPED": 0}.get(str(res.get("status")), 2)
+
+            return 2
+        elif args.command == "uninstall":
+            # ★ F-3: Uninstall —— 计划与执行分离；默认绝不删 ~/.factory
+            from ai_factory_os.services.foundation.uninstall import (
+                UninstallService,
+                describe_capabilities,
+            )
+
+            sub = str(getattr(args, "uninstall_command", "plan") or "plan")
+            as_json = bool(getattr(args, "json", False))
+            py = str(getattr(args, "python", "") or "") or sys.executable
+
+            if sub == "capabilities":
+                info = describe_capabilities()
+                print(json.dumps(info, ensure_ascii=False, indent=2)
+                      if as_json else
+                      "\n  卸载能力\n"
+                      f"    支持: {', '.join(info['supported_methods'])}\n"
+                      f"    不支持: {', '.join(info['unsupported'])}\n"
+                      "  ★ 永不删除:\n"
+                      + "".join(f"      - {x}\n" for x in info["never_deletes"]))
+                return 0
+
+            svc = UninstallService(ctx.root, python=py)
+
+            if sub == "info":
+                inst = svc.installation()
+                if inst is None:
+                    print("\n  ✗ 未找到 Factory 安装记录（无法确定归属，拒绝猜测）\n",
+                          file=sys.stderr)
+                    return 2
+                d = inst.to_dict()
+                if as_json:
+                    print(json.dumps(d, ensure_ascii=False, indent=2))
+                else:
+                    print(f"\n  安装信息\n    ID      : {d['installation_id']}"
+                          f"\n    版本    : {d['product_version'] if 'product_version' in d else d['version']}"
+                          f"\n    方式    : {d['method']}"
+                          f"\n    安装根  : {d['install_root']}"
+                          f"\n    dist-info: {d['dist_info']}"
+                          f"\n    入口    : {', '.join(d['entry_points']) or '(无)'}"
+                          f"\n    顶层包  : {', '.join(d['top_level']) or '(无)'}\n")
+                return 0
+
+            if sub == "plan":
+                plan = svc.plan()
+                pd = plan.to_dict()
+                if as_json:
+                    print(json.dumps(pd, ensure_ascii=False, indent=2))
+                else:
+                    _print_uninstall_plan(pd)
+                if pd["install_method"] == "UNSUPPORTED_INSTALL_METHOD":
+                    return 2
+                return 10 if pd["counts"]["removable"] else 0
+
+            if sub == "execute":
+                pid = str(getattr(args, "plan_id", "") or "")
+                if not pid:
+                    print("\n  ✗ 必须用 --plan-id 指定计划（计划与执行分离）"
+                          "\n    先生成: factory uninstall plan\n", file=sys.stderr)
+                    return 2
+                if not getattr(args, "confirm", False) and not getattr(args, "dry_run", False):
+                    print("\n  ✗ 必须加 --confirm 才能执行卸载"
+                          "\n    （无 --force 绕过；先看计划: factory uninstall plan）\n",
+                          file=sys.stderr)
+                    return 2
+                res = svc.execute(
+                    pid,
+                    confirm=bool(getattr(args, "confirm", False)),
+                    dry_run=bool(getattr(args, "dry_run", False)),
+                    operator=_cli_actor(),
+                )
+                # ★ 先输出结果，再让进程退出 —— 卸载可能已删除 CLI 自身
+                if as_json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                else:
+                    _print_uninstall_result(res)
+                sys.stdout.flush()
+                return {"UNINSTALL_SUCCEEDED": 0, "UNINSTALL_SKIPPED": 0,
+                        "UNINSTALL_PARTIALLY_SUCCEEDED": 1,
+                        "UNINSTALL_FAILED": 2, "PLAN_REJECTED": 2,
+                        "UNSUPPORTED_INSTALL_METHOD": 2,
+                        "VERIFICATION_FAILED": 3}.get(str(res.get("status")), 2)
+
+            return 2
         elif args.command == "start":
+            # ★ --serve ⇒ 起受 Bearer Token 保护的 Web/API 服务（部署脚本用它做健康检查）
+            if getattr(args, "serve", False):
+                try:
+                    import uvicorn
+                except ImportError as exc:  # 缺失时给明确指引, 不裸抛
+                    raise CliError(
+                        "`factory start --serve` 需要 uvicorn（pip install uvicorn）; "
+                        "或用 `factory serve` 查看当前依赖状态",
+                        exit_code=1,
+                    ) from exc
+                # ★ F-4: --daemon ⇒ 交给统一 LifecycleService 后台启动
+                if getattr(args, "daemon", False):
+                    from ai_factory_os.services.foundation.lifecycle import (
+                        LifecycleService,
+                    )
+
+                    res = LifecycleService(ctx.root).start(
+                        port=int(args.port), host=str(args.host))
+                    if getattr(args, "json", False):
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        _print_service_result("start", res)
+                    return {"OK": 0, "ALREADY_RUNNING": 0}.get(
+                        str(res.get("result")), 2)
+                application = _create_api_application(ctx)
+                uvicorn.run(
+                    application,
+                    host=str(args.host),
+                    port=int(args.port),
+                    workers=1,
+                )
+                return 0
             from .domains.welcome import run_shell
 
             return run_shell(ctx.root)
+        elif args.command == "stop":
+            # ★ F-4: 安全停止（只停本 Root 自己的进程）
+            from ai_factory_os.services.foundation.lifecycle import LifecycleService
+
+            res = LifecycleService(ctx.root).stop(
+                timeout=float(getattr(args, "timeout", 15.0) or 15.0))
+            if getattr(args, "json", False):
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                _print_service_result("stop", res)
+            return {"OK": 0, "ALREADY_STOPPED": 0}.get(str(res.get("result")), 2)
+        elif args.command == "restart":
+            # ★ F-4: Stop → Verify → Start → Verify
+            from ai_factory_os.services.foundation.lifecycle import LifecycleService
+
+            svc = LifecycleService(ctx.root)
+            res = svc.restart(port=int(getattr(args, "port", 8011) or 8011),
+                              host=str(getattr(args, "host", "127.0.0.1")))
+            if getattr(args, "json", False):
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                _print_service_result("restart", res)
+            return 0 if res.get("result") == "OK" else 2
         elif args.command == "help":
             from .domains.welcome import render_help
 
@@ -1399,6 +1956,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "event":
             result = _dispatch_event(ctx, args)
         elif args.command == "status":
+            # ★ F-4: --service ⇒ 只读查看服务进程状态（不改任何东西）
+            if getattr(args, "service", False):
+                from ai_factory_os.services.foundation.lifecycle import LifecycleService
+
+                st = LifecycleService(ctx.root).status()
+                if getattr(args, "json", False):
+                    print(json.dumps(st, ensure_ascii=False, indent=2))
+                else:
+                    _print_service_result("status", st)
+                return 0 if st.get("status") in ("RUNNING", "STOPPED") else 1
             result = cmd_status(ctx, args)          # ★ 传 args（丙: --project 过滤要用 ✓）
         elif args.command == "validate":
             result = cmd_validate(ctx, args)
@@ -1472,6 +2039,8 @@ def main(argv: list[str] | None = None) -> int:
             result = _dispatch_discover(ctx, args)
         elif args.command == "provider":
             result = _dispatch_provider(ctx, args)
+        elif args.command == "model":
+            result = _dispatch_model(ctx, args)
         elif args.command == "workspace":
             result = _dispatch_workspace(ctx, args)
         elif args.command == "git":
@@ -1635,17 +2204,24 @@ def _dispatch_checkpoint(ctx: FactoryContext, args: Any) -> dict:
 
 
 def _dispatch_verification(ctx: FactoryContext, args: Any) -> dict:
-    """factory verification [list|get] —— 验收域（底层已在新地基: services/validation）。
+    """factory verification [list|get|create] —— 验收域（底层已在新地基: services/validation）。
 
-    与老 CLI `cli_factory.verification_cmd`（L8151）行为一致:
-      list → 全部 ver-*（可按 task_run / exs 过滤）; get → 单条详情。
+    list → 全部 ver-*（可按 task_run / exs 过滤）; get → 单条详情。
+    create → **跑真实检查**并经唯一服务 + 唯一 Store 落盘（★ 2026-11-21 补: 原本只有读, 无写入入口）。
     """
     from ai_factory_os.services.validation.verification_store import (
-        get_verification, list_verifications,
+        get_verification,
+        list_verifications,
     )
 
     root = ctx.root
     action = getattr(args, "action", "list") or "list"
+    if action == "create":
+        return _create_verification(ctx, args)
+    if action == "trace":
+        return _trace_verification(ctx, args)
+    if action == "plan":
+        return _plan_verification(ctx, args)
     if action == "get":
         rec = get_verification(root, getattr(args, "verification_id", "") or "")
         if rec is None:
@@ -1656,8 +2232,178 @@ def _dispatch_verification(ctx: FactoryContext, args: Any) -> dict:
     return {"action": "list", "count": len(recs), "items": recs}
 
 
+def _create_verification(ctx: FactoryContext, args: Any) -> dict:
+    """CLI 的 create 动作 —— 与 API 调**同一个** `verification_service.create_verification`。
+
+    ★ 状态不由调用者给：命令面里**没有** `--status`。结论由实际检查结果算出。
+    """
+    import json as _json
+    import sys as _sys
+
+    from ai_factory_os.services.validation.verification_service import (
+        VerificationError,
+        create_verification,
+    )
+
+    raw = str(getattr(args, "checks_json", "") or "").strip()
+    auto = bool(getattr(args, "auto", False))
+    if not raw and not auto:
+        raise CliError(
+            "create 需要 --checks-json（真实检查定义）或 --auto（按任务类型自动选检查集）",
+            exit_code=2)
+    checks: list[dict] | None = None
+    if raw:
+        try:
+            if raw == "-":
+                checks = _json.loads(_sys.stdin.read() or "[]")
+            else:
+                checks = _json.loads(raw)
+        except _json.JSONDecodeError as exc:
+            raise CliError(f"--checks-json 不是合法 JSON: {exc}", exit_code=2) from exc
+        if not isinstance(checks, list):
+            raise CliError("--checks-json 必须是 JSON 数组", exit_code=2)
+
+    try:
+        return create_verification(
+            ctx.root,
+            plan_id=str(getattr(args, "plan", "") or ""),
+            task_id=str(getattr(args, "task", "") or ""),
+            execution_id=str(getattr(args, "execution", "") or ""),
+            artifact_ids=list(getattr(args, "artifact", None) or []),
+            checks=checks,
+            workdir=(str(getattr(args, "workdir", "") or "") or None),
+            verification_type=str(getattr(args, "verification_type", "") or "artifact_acceptance"),
+            method=str(getattr(args, "method", "") or ""),
+            actor=str(getattr(args, "actor", "") or "verification"),
+            note=str(getattr(args, "note", "") or ""),
+            attempt=getattr(args, "attempt", None),
+            dry_run=bool(getattr(args, "dry_run", False)),
+            auto_checks=auto and not checks,      # ★ 显式 checks 优先（覆盖自动选择）
+            http_url=str(getattr(args, "http_url", "") or ""),
+            kind=str(getattr(args, "kind", "") or ""),
+        )
+    except VerificationError as exc:
+        # 关联不上/参数非法 ⇒ 用户输入问题（exit 1），不是系统崩溃
+        raise CliError(str(exc), exit_code=1) from exc
+
+
+def _plan_verification(ctx: FactoryContext, args: Any) -> dict:
+    """plan 动作 —— **执行前**查看自动选出的检查集（只读，不跑检查、不落盘）。"""
+    from ai_factory_os.services.validation.verification_service import (
+        VerificationError,
+        preview_checks,
+    )
+
+    plan_id = str(getattr(args, "plan", "") or "")
+    task_id = str(getattr(args, "task", "") or "")
+    if not plan_id or not task_id:
+        raise CliError("plan 需要 --plan 和 --task", exit_code=2)
+    try:
+        res = preview_checks(ctx.root, plan_id=plan_id, task_id=task_id,
+                             http_url=str(getattr(args, "http_url", "") or ""),
+                             kind=str(getattr(args, "kind", "") or ""))
+    except VerificationError as exc:
+        raise CliError(str(exc), exit_code=1) from exc
+    return {"action": "plan", **res}
+
+
+def _trace_verification(ctx: FactoryContext, args: Any) -> dict:
+    """trace 动作 —— 某叶的 Task→Execution→Verification 追溯（**只读**）。
+
+    ★ completed ≠ verified: 叶状态是 Task SSOT 的事实, 验证结论是 Run/Record 域的独立事实。
+      STEP10 §16 禁止把验证结论回写进 Task 节点 ⇒ 这里只做只读投影, 不改任何状态。
+    """
+    from ai_factory_os.services.validation.verification_service import (
+        VerificationError,
+        verification_view_for_task,
+    )
+
+    plan_id = str(getattr(args, "plan", "") or "")
+    task_id = str(getattr(args, "task", "") or "")
+    if not plan_id or not task_id:
+        raise CliError("trace 需要 --plan 和 --task", exit_code=2)
+    try:
+        return verification_view_for_task(ctx.root, plan_id=plan_id, task_id=task_id)
+    except VerificationError as exc:
+        raise CliError(str(exc), exit_code=1) from exc
+
+
+def _print_verification_plan(r: dict) -> None:
+    """plan 输出 —— 执行前把"会跑哪些检查、哪些不适用、哪些做不到"全摆出来。"""
+    print(f"检查集计划  policy={r.get('policy_version')}  kind={r.get('kind')}")
+    print(f"  判定依据: {r.get('kind_reason')}")
+    if r.get("needs_explicit_checks"):
+        print(f"  ⚠ 需调用方显式提供 checks: {r.get('why') or '类型无法确定（不猜）'}")
+    for i, c in enumerate(r.get("checks") or [], 1):
+        print(f"  [{i}] {c.get('kind'):<12} {c.get('note') or ''}")
+        if c.get("command"):
+            print(f"       cmd: {' '.join(str(x) for x in c['command'])}")
+        if c.get("paths"):
+            print(f"       paths: {', '.join(c['paths'])}")
+    for s in (r.get("skipped") or []):
+        print(f"  [—] {s.get('kind'):<12} 不适用: {s.get('why')}")
+    for u in (r.get("unsupported") or []):
+        print(f"  [!] {u.get('want'):<12} 做不到: {u.get('why')}")
+
+
+def _print_verification_trace(r: dict) -> None:
+    """trace 输出 —— 把「任务状态」与「验证结论」两件事并排摆出来（谁也不冒充谁）。"""
+    print(f"追溯  {r.get('task_id')}  （树 {r.get('plan_id')}）")
+    print(f"  执行:  {', '.join(r.get('executions') or []) or '（无）'}")
+    vs = r.get("verifications") or []
+    print(f"  验证:  {len(vs)} 条")
+    for v in vs:
+        print(f"    {v.get('verification_id')}  {str(v.get('status')):<6} "
+              f"type={v.get('verification_type')}  attempt={v.get('attempt')}  "
+              f"{v.get('created_at')}")
+    _mark = {"true": "已验过 (verification PASS)", "false": "验过且失败 (verification FAIL)",
+             "unknown": "未验证 (no PASS/FAIL)"}[str(r.get("verified") or "unknown")]
+    print(f"  结论:  {_mark}")
+    print("  说明:  叶 status 是 Task SSOT 的事实; 上面是 Run/Record 域的验证事实 ——")
+    print("         两者分开记, completed 不等于 verified（STEP10 §16）")
+
+
+def _print_verification_created(r: dict) -> None:
+    """create 动作的输出（真实检查逐项打出来 —— 结论要能被肉眼复核 ✓）。"""
+    if r.get("idempotent"):
+        v = r.get("existing") or {}
+        print(f"（幂等命中，未重复创建）{v.get('verification_id')}  status={v.get('status')}")
+        return
+    if r.get("dry_run"):
+        print(f"dry-run（未落盘）  结论: {r.get('status')}")
+    else:
+        v = r.get("verification") or {}
+        print(f"✔ Verification 已落盘: {v.get('verification_id')}")
+        print(f"  status:      {v.get('status')}")
+        print(f"  task_run_id: {v.get('task_run_id')}")
+        print(f"  type:        {v.get('verification_type')}")
+        print(f"  method:      {v.get('method')}")
+        print(f"  artifact_ids:{v.get('artifact_ids')}")
+        print(f"  evidence:    {len(r.get('evidence') or [])} 条 EVD-*")
+    d = r.get("detail") or {}
+    if d.get("workdir"):
+        print(f"  workdir:     {d.get('workdir')}")
+    for c in (r.get("checks") or []):
+        mark = "PASS" if c.get("ok") else "FAIL"
+        print(f"  [{mark}] {c.get('kind'):<12} exit={c.get('exit_code')} "
+              f"{c.get('duration_s')}s  {c.get('note') or c.get('command')}")
+        _err = (c.get("stderr") or "").strip()
+        if _err and not c.get("ok"):
+            for line in _err.splitlines()[:3]:
+                print(f"         ! {line}")
+
+
 def _print_verification(sub: str, r: dict) -> None:
-    if sub == "get":
+    if sub == "create" or r.get("action") == "create":
+        _print_verification_created(r)
+        return
+    if sub == "trace":
+        _print_verification_trace(r)
+        return
+    if sub == "plan":
+        _print_verification_plan(r)
+        return
+    if sub == "get" or r.get("action") == "get":
         v = r["verification"]
         print(f"verification_id: {v.get('verification_id') or v.get('id')}")
         print(f"  status:           {v.get('status')}")
@@ -1671,7 +2417,7 @@ def _print_verification(sub: str, r: dict) -> None:
         return
     print(f"Verifications ({r['count']}):")
     for x in r["items"]:
-        print(f"  {x.get('verification_id') or x.get('id')}  {str(x.get('status')):<10} "
+        print(f"  {x.get('verification_id') or x.get('id')}  {x.get('status')!s:<10} "
               f"run={x.get('task_run_id') or '-'}  {x.get('method') or x.get('verification_type') or ''}")
 
 
@@ -1819,7 +2565,6 @@ def _dispatch_kanban(ctx: FactoryContext, args: Any) -> dict:
             _notes: dict[str, str] = {}
             try:
                 from ai_factory_os.services.organization.projects import ProjectStore
-
                 from apps.cli.commands import _project_notes
 
                 _proj = ProjectStore(ctx.root / "org").list_projects() or []
@@ -1897,7 +2642,8 @@ def _dispatch_kanban(ctx: FactoryContext, args: Any) -> dict:
         (buckets[st] if st in buckets else other).append(r)
 
     # ★ 2026-09-21 改成**横排四列**（真看板的样子; Founder 说"kanban"）+ 中文宽度对齐 + 主题色
-    from apps.cli.textwidth import ljust_display as _lj, truncate_display as _tr
+    from apps.cli.textwidth import ljust_display as _lj
+    from apps.cli.textwidth import truncate_display as _tr
 
     shown = [(k, lb) for k, lb in COLS if buckets[k] or k in ("todo", "in_progress")]
     _limit = int(getattr(args, "limit", 10) or 10)
@@ -1987,7 +2733,8 @@ def _as_dict(x: Any) -> dict:
 
 def _print_console_domain(r: dict) -> None:
     """`console <域>` 输出 —— 表格/清单（中文宽度对齐; 空就说空, 不编 ✗）。"""
-    from apps.cli.textwidth import ljust_display as _lj, truncate_display as _tr
+    from apps.cli.textwidth import ljust_display as _lj
+    from apps.cli.textwidth import truncate_display as _tr
 
     dom = str(r.get("domain") or "")
     snap = r.get("snapshot") or {}
@@ -2066,6 +2813,7 @@ def _pkg_version() -> str:
     """轻量读版本（update 显示用; 失败 → dev）。与老 CLI 等价。"""
     try:
         import tomllib
+
         from legacy_paths import REPO_ROOT
         return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     except Exception:  # noqa: BLE001
@@ -2083,7 +2831,7 @@ def _changelog_lines(ver: str) -> list[str]:
     except OSError:
         return []
     import re
-    m = re.search(r"## \[v" + re.escape(ver) + r"\].*?(?=## \[v|\Z)", text, re.S)
+    m = re.search(r"## \[v" + re.escape(ver) + r"\].*?(?=## \[v|\Z)", text, re.DOTALL)
     if not m:
         return []
     lines = []
@@ -2111,6 +2859,7 @@ def _dispatch_update(ctx: FactoryContext, args: Any) -> dict:
     """
     import subprocess
     import sys as _sys
+
     from legacy_paths import REPO_ROOT
 
     L: list[str] = []
@@ -2266,10 +3015,11 @@ def _dispatch_approval(ctx: FactoryContext, args: Any) -> dict:
         def _on_approved(rec: object) -> None:
             """审计挂点: approve 时发 execution.approved（best-effort）。"""
             try:
-                from ai_factory_os.infrastructure.events.logger import EventLogger
-                from ai_factory_os.infrastructure.events.store import EventStore
                 from exec import events as exec_events
                 from exec.store import ExecStore
+
+                from ai_factory_os.infrastructure.events.logger import EventLogger
+                from ai_factory_os.infrastructure.events.store import EventStore
 
                 ev_store = EventStore(ctx.root / "factory.db")
                 try:
@@ -2346,8 +3096,19 @@ def _dispatch_plugin(ctx: FactoryContext, args: Any) -> dict:
     返回结构: {lines: [...], errs: [...], exit_code: N} —— print 阶段分流出 stdout/stderr。
     """
     from ai_factory_os.infrastructure.plugins.kernel import (
-        get_plugin as _get, list_plugins as _list, plugin_health as _health,
-        plugin_status as _status, resolve_plugin as _resolve,
+        get_plugin as _get,
+    )
+    from ai_factory_os.infrastructure.plugins.kernel import (
+        list_plugins as _list,
+    )
+    from ai_factory_os.infrastructure.plugins.kernel import (
+        plugin_health as _health,
+    )
+    from ai_factory_os.infrastructure.plugins.kernel import (
+        plugin_status as _status,
+    )
+    from ai_factory_os.infrastructure.plugins.kernel import (
+        resolve_plugin as _resolve,
     )
 
     root = str(ctx.root)
@@ -2398,7 +3159,10 @@ def _dispatch_plugin(ctx: FactoryContext, args: Any) -> dict:
             code = 2
         else:
             try:
-                x = _status(root, target, target=want)
+                # ★ RC-03: CLI 是终端用户在主动操作，必须记为 user 而非 system
+                x = _status(root, target, target=want,
+                            actor=_cli_actor(),
+                            context=_cli_audit_context())
                 out.append(f"plugin: {target} | status: {x['status']}")
             except Exception as exc:  # noqa: BLE001
                 err.append(f"{xcode}: {exc}")
@@ -2461,7 +3225,7 @@ def _dispatch_create(ctx: FactoryContext, args: Any) -> dict:
     ctx.root.mkdir(parents=True, exist_ok=True)
     try:
         from ai_factory_os.services.organization import cli as org_cli
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise CliError(f"错误: {exc}", exit_code=1) from exc
 
     try:
@@ -2485,7 +3249,7 @@ def _dispatch_create(ctx: FactoryContext, args: Any) -> dict:
                            exit_code=2)
     except CliError:
         raise
-    except Exception as exc:  # noqa: BLE001 — 失败安全
+    except Exception as exc:
         raise CliError(f"错误: create {ctype} 失败 — {exc}", exit_code=1) from exc
     # ★ 退出码必须随 result 传回（main 末尾用 result["exit_code"] 决定进程退出码）——
     #   否则业务失败（如 company already exists）会以 rc=0 静默成功, 与老 CLI 不一致。
@@ -2602,14 +3366,15 @@ def _arch_store(ctx: FactoryContext) -> Any:
     return ProjectStore(ctx.root / "org")
 
 
-def _arch_provider() -> Any:
+def _arch_provider(root: Any = None) -> Any:
     """技术设计 LLM provider（复用 exec 内核的装配: ControlPlane → Adapter）。
 
     ★ 取的是注册表里的 **Adapter**（ProviderInterface, 有 generate）；
       kernel 的 `_provider_registry()` 返回的是注册表本身 —— 别直接当 provider 用。
+    ★ 2026-11-21: 传 root ⇒ 读 `<root>/providers.json`（隔离根不再偷读生产配置）。
     """
     from ai_factory_os.services.execution.kernel.cli import _provider_registry
-    provs = _provider_registry().list()
+    provs = _provider_registry(root).list()
     if not provs:
         raise CliError("无可用 LLM provider（先 factory provider 配置 + 设 key）", exit_code=1)
     return provs[0]
@@ -2700,7 +3465,7 @@ def _dispatch_arch(ctx: FactoryContext, args: Any) -> dict:
                 " — 禁止脱离输入独立生成 (ArchitectAgent 强校验)", exit_code=1)
         from ai_factory_os.plugins.agents.architect import ArchitectAgent, ArchitectError
         try:
-            agent = ArchitectAgent(provider=_arch_provider(),
+            agent = ArchitectAgent(provider=_arch_provider(getattr(ctx, "root", None)),
                                    product=dict(product.metadata or {}),
                                    ux_ui=dict(ux_ui.metadata or {}))
             design = agent.design()
@@ -2760,14 +3525,15 @@ def _print_arch(args: Any, r: dict) -> None:
 
 # ------------------------------------------------------------------ 产品阶段执行链（环④ 的前置）
 
-def _prod_provider() -> Any:
+def _prod_provider(root: Any = None) -> Any:
     """产品分析用的 LLM provider（复用 exec 内核的装配: ControlPlane → Adapter）。
 
     PMAgent / UXUIDesignerAgent 要的是 `ProviderInterface.generate(ProviderRequest)`,
     与新地基 kernel/providers 的 OpenAIProvider/AnthropicProvider 一致 ⇒ 直接复用。
+    ★ 2026-11-21: 传 root ⇒ 读 `<root>/providers.json`（隔离根不再偷读生产配置）。
     """
     from ai_factory_os.services.execution.kernel.cli import _provider_registry
-    reg = _provider_registry()
+    reg = _provider_registry(root)
     provs = reg.list()
     if not provs:
         raise CliError("无可用 LLM provider（先 factory provider 配置 + 设 key）", exit_code=1)
@@ -2843,7 +3609,7 @@ def cmd_product_develop(ctx: FactoryContext, args: Any) -> dict:
     project_id = str(args.project)
     idea = _prod_idea_text(ctx, project_id, getattr(args, "idea", None))
     try:
-        agent = PMAgent(provider=_prod_provider(), idea=idea)
+        agent = PMAgent(provider=_prod_provider(getattr(ctx, "root", None)), idea=idea)
         art = agent.develop()
     except ProductManagerError as exc:
         raise CliError(f"产品分析失败: {exc}", exit_code=1) from exc
@@ -2868,14 +3634,14 @@ def cmd_product_develop(ctx: FactoryContext, args: Any) -> dict:
             print(f"  ⚠ 需求→PRD 门: 移出 {len(_moved)} 条【你需求里找不到依据的】"
                   f"（已另列 out_of_scope_suggestions, 不做）:")
             for _m in _moved[:10]:
-                print(f"      - [{str(_m.get('section'))}] {str(_m.get('item'))[:44]} —— {str(_m.get('why'))[:34]}")
+                print(f"      - [{_m.get('section')!s}] {str(_m.get('item'))[:44]} —— {str(_m.get('why'))[:34]}")
             if len(_moved) > 10:
                 print(f"      … 还有 {len(_moved) - 10} 条")
         elif _gate.get("checked"):
             print(f"  ✓ 需求→PRD 门: {_gate['kept']}/{_gate['checked']} 条都能对回你的需求原话"
                   + ("（含自动补的出处）" if _gate.get("skipped") else ""))
         for _f in (_gate.get("flagged") or [])[:10]:
-            print(f"      ? [{str(_f.get('section'))}] {str(_f.get('item'))[:46]}  "
+            print(f"      ? [{_f.get('section')!s}] {str(_f.get('item'))[:46]}  "
                   f"（与需求原话共同文字仅 {_f.get('overlap')} 字）")
     except Exception as _exc:  # noqa: BLE001 — 门本身出问题不许挡产出（但要说出来）
         print(f"  ⚠ 需求→PRD 门没跑成: {type(_exc).__name__}: {str(_exc)[:80]}")
@@ -2901,7 +3667,9 @@ def cmd_product_breakdown(ctx: FactoryContext, args: Any) -> dict:
     ⇒ 业务层是**给人看的**（喂给功能链路图）; 执行层是给 agent 做的。
     """
     from ai_factory_os.services.organization.projects import (
-        Artifact, ArtifactType, ProjectStore,
+        Artifact,
+        ArtifactType,
+        ProjectStore,
     )
     from ai_factory_os.services.work.business_breakdown import breakdown
 
@@ -2917,7 +3685,7 @@ def cmd_product_breakdown(ctx: FactoryContext, args: Any) -> dict:
     prds = json.loads(pf.read_text(encoding="utf-8")) or {}
     prd = list(prds.values())[-1] if isinstance(prds, dict) else prds[-1]
     prd_text = json.dumps(prd, ensure_ascii=False)
-    mods = breakdown(prd_text, provider=_prod_provider())
+    mods = breakdown(prd_text, provider=_prod_provider(getattr(ctx, "root", None)))
     store = ProjectStore(ctx.root / "org")       # 产物注册用
 
     from ai_factory_os.infrastructure.ids import new_id
@@ -2954,7 +3722,7 @@ def cmd_product_ux(ctx: FactoryContext, args: Any) -> dict:
                 f"{project_id}（UX 需要 product 作输入）", exit_code=2)
         src = cands[-1]
     try:
-        agent = UXUIDesignerAgent(provider=_prod_provider(), product=dict(src.metadata or {}))
+        agent = UXUIDesignerAgent(provider=_prod_provider(getattr(ctx, "root", None)), product=dict(src.metadata or {}))
         art = agent.design()
     except UXUIDesignerError as exc:
         raise CliError(f"UX/UI 设计失败: {exc}", exit_code=1) from exc
@@ -3128,7 +3896,7 @@ def _tasktree_declare(ctx: FactoryContext, args: Any) -> dict:
     todo = [n for n in targets if not n.get("data_entities") or not n.get("priority")]
     dry = bool(getattr(args, "dry_run", False))
 
-    prov = _arch_provider()
+    prov = _arch_provider(getattr(ctx, "root", None))
     # ★ 2026-09-21（多公司/多部门落到执行）: 项目归了公司/部门 ⇒ 只从该公司/部门的人里选
     _co, _dep = _ST.project_scope(ctx.root, str(getattr(args, "project", "") or
                                                 (tree.get("project_id") if isinstance(tree, dict) else "") or ""))
@@ -3351,7 +4119,7 @@ def _tasktree_translate(ctx: FactoryContext, args: Any) -> dict:
                 "hit": 0, "tree": tree,
                 "summary": {"kinds": {}, "leaves": len(_D.tree_leaves(tree)), "done": 0, "percent": "0"}}
 
-    prov = _arch_provider()
+    prov = _arch_provider(getattr(ctx, "root", None))
     names = translate_titles(items, provider=prov)
     r = _D.apply_display_names(ctx.root, plan_id, names, project_id=project)
     return {"ok": True, "action": "tasktree-translate", "applied": r["applied"],
@@ -3409,7 +4177,7 @@ def _tasktree_expand(ctx: FactoryContext, args: Any) -> dict:
                 "summary": {"kinds": {}, "leaves": len(_D.tree_leaves(tree)),
                             "done": 0, "percent": "0"}}
 
-    prov = _arch_provider()
+    prov = _arch_provider(getattr(ctx, "root", None))
     results: list[dict[str, Any]] = []
     ok = 0
     stops = 0
@@ -3640,7 +4408,7 @@ def _dispatch_tasktree(ctx: FactoryContext, args: Any) -> dict:
         _rec: dict = {"rounds": 0, "leaves": 0, "remaining": [], "split": [],
                       "errors": [], "stopped_because": "未跑"}
         try:
-            _rec = _to_min(ctx.root, _pid_plan, project_id, provider=_arch_provider())
+            _rec = _to_min(ctx.root, _pid_plan, project_id, provider=_arch_provider(getattr(ctx, "root", None)))
             tree = D.load_tree(ctx.root, _pid_plan, project_id) or tree
         except Exception as exc:  # noqa: BLE001 — 递归不可用 ⇒ 响亮说, 不假装拆完
             _rec["errors"] = [f"递归细拆未执行: {type(exc).__name__}: {str(exc)[:80]}"]
@@ -4262,7 +5030,7 @@ def _dispatch_run_status(ctx: FactoryContext, args: Any) -> dict:
     try:
         import exec.cli as exec_cli
         result = exec_cli.cmd_exec_status(root=ctx.root, args=args)
-    except Exception as exc:  # noqa: BLE001 — 失败安全
+    except Exception as exc:
         raise CliError(f"exec CLI 查询失败 — {exc}", exit_code=1) from exc
     return {"action": "run-status", "proxy": exec_cli, "args": args, "result": result,
             "root": ctx.root}
@@ -4291,9 +5059,9 @@ def _print_run_status(r: dict) -> None:
         if rep.is_file():
             try:
                 txt = rep.read_text(encoding="utf-8")
-                m = _re.search(r"^- objective: (.+)$", txt, _re.M)
+                m = _re.search(r"^- objective: (.+)$", txt, _re.MULTILINE)
                 objective = (m.group(1).strip() if m else "")
-                m2 = _re.search(r"## What the agent did\n(.+?)(?:\n\n|$)", txt, _re.S)
+                m2 = _re.search(r"## What the agent did\n(.+?)(?:\n\n|$)", txt, _re.DOTALL)
                 summary = (m2.group(1).strip() if m2 else "")
                 if summary.startswith("("):
                     summary = ""
@@ -4326,7 +5094,9 @@ def _dispatch_backup(ctx: FactoryContext, args: Any) -> dict:
     与老 CLI `cli_factory.backup`（L9400 注册 / 对应 handler）行为一致。
     """
     from ai_factory_os.services.operations.backup import (
-        create_backup, list_backups, restore_backup,
+        create_backup,
+        list_backups,
+        restore_backup,
     )
 
     action = getattr(args, "backup_command", "list") or "list"
@@ -4424,6 +5194,206 @@ def _dispatch_project(ctx: FactoryContext, args: Any) -> dict:
     raise CliError(f"unknown project command: {args.project_command}", exit_code=2)
 
 
+def _print_service_result(action: str, r: dict) -> None:
+    """F-4 服务生命周期输出（说人话：状态 + PID + 端口 + 健康）。"""
+    sym = {"RUNNING": "●", "STOPPED": "○", "STARTING": "◐", "STOPPING": "◑",
+           "UNHEALTHY": "!", "FAILED": "✗", "UNKNOWN": "?"}
+    status = str(r.get("status") or "UNKNOWN")
+    result = str(r.get("result") or "")
+
+    if action == "status":
+        print(f"\n  服务状态: {sym.get(status, '?')} {status}")
+        if r.get("pid"):
+            print(f"    PID  : {r['pid']}")
+        print(f"    端口 : {r.get('port')}")
+        if r.get("health") is not None:
+            print(f"    健康 : {'✓' if r.get('health') else '✗ HTTP 不可用'}")
+        if r.get("instance_id"):
+            print(f"    实例 : {r['instance_id']}")
+        if r.get("started_at"):
+            print(f"    启动 : {r['started_at']}")
+        if r.get("reason"):
+            print(f"    说明 : {r['reason']}")
+        print()
+        return
+
+    print(f"\n  factory {action}: {result}  ({status})")
+    if r.get("pid"):
+        print(f"    PID  : {r['pid']}")
+    if r.get("port"):
+        print(f"    端口 : {r['port']}")
+    if r.get("forced"):
+        print(f"    ! 已强制终止（SIGTERM 超时后 SIGKILL）")
+    if r.get("port_released") is not None:
+        print(f"    端口释放: {'✓' if r['port_released'] else '✗'}")
+    if r.get("health") is not None:
+        print(f"    健康 : {'✓' if r['health'] else '✗'}")
+    if r.get("reason"):
+        print(f"    说明 : {r['reason']}")
+    if r.get("log_tail"):
+        print(f"    日志末尾:\n" + "\n".join("      " + ln for ln in
+                                         str(r["log_tail"]).splitlines()[-6:]))
+    print()
+
+
+def _print_uninstall_plan(plan: dict) -> None:
+    """卸载计划：必须清楚展示"删什么"和"**保留什么**"。"""
+    print(f"\n  Uninstall Plan  {plan.get('plan_id')}")
+    if plan.get("install_method") == "UNSUPPORTED_INSTALL_METHOD":
+        print("\n  ✗ 未找到安装记录 —— 拒绝猜测卸载范围")
+        print("    本命令只卸载有 pip 记录（RECORD）的安装。\n")
+        return
+    print(f"  版本: {plan.get('product_version')}  ·  方式: {plan.get('install_method')}")
+    print(f"  安装根: {plan.get('install_root')}")
+    c = plan.get("counts") or {}
+    print(f"\n  将删除 {c.get('removable', 0)} 个文件")
+    print(f"  保留   {c.get('preserved', 0)} 项（用户数据）")
+    print(f"  未知   {c.get('unknown', 0)} 项（归属不明，一律不动）")
+
+    print("\n  ★ 永不删除（用户数据）:")
+    for p in (plan.get("preserved_paths") or [])[:6]:
+        print(f"      {p}")
+    if plan.get("unknown_paths"):
+        print(f"\n  ! 未知归属 {len(plan['unknown_paths'])} 项（不删除）:")
+        for p in plan["unknown_paths"][:5]:
+            print(f"      {p}")
+
+    print("\n  ★ 卸载后 ~/.factory 会被完整保留 —— Uninstall ≠ Reset")
+    print(f"\n  要执行请显式确认：")
+    print(f"      factory uninstall execute --plan-id {plan.get('plan_id')} --confirm\n")
+
+
+def _print_uninstall_result(res: dict) -> None:
+    status = str(res.get("status") or "UNKNOWN")
+    sym = {"UNINSTALL_SUCCEEDED": "✓", "UNINSTALL_FAILED": "✗",
+           "UNINSTALL_PARTIALLY_SUCCEEDED": "!", "UNINSTALL_SKIPPED": "–",
+           "PLAN_REJECTED": "✗", "VERIFICATION_FAILED": "✗",
+           "UNSUPPORTED_INSTALL_METHOD": "✗"}
+    print(f"\n  {sym.get(status, '?')} {status}")
+    if res.get("reason"):
+        print(f"    {res['reason']}")
+    if res.get("would_delete"):
+        print(f"    dry_run：将删除 {len(res['would_delete'])} 个文件（未执行）")
+    if res.get("deleted"):
+        print(f"    已删除 {len(res['deleted'])} 个文件")
+    if res.get("pruned_empty_dirs"):
+        print(f"    清理空目录 {len(res['pruned_empty_dirs'])} 个")
+    if res.get("remaining"):
+        print(f"    ! 剩余 {len(res['remaining'])} 个未删除")
+    if res.get("failures"):
+        print(f"    ! 失败 {len(res['failures'])} 项:")
+        for f in res["failures"][:5]:
+            print(f"        {f.get('path')}: {f.get('error')}")
+    v = res.get("verification") or {}
+    if v:
+        print(f"\n  验证: 程序包已移除={v.get('package_removed')}"
+              f" · 用户数据未变={v.get('factory_root_unchanged')}")
+    if res.get("preserved"):
+        print(f"  保留: {len(res['preserved'])} 项用户数据（含 ~/.factory）")
+    print()
+
+def _print_repair_plan(plan: dict) -> None:
+    """修复计划的人类可读输出（只展示，不执行）。"""
+    print(f"\n  Repair Plan  {plan.get('plan_id')}")
+    print(f"  Root: {plan.get('root')}")
+    print(f"  风险: {plan.get('risk_level')}  ·  需审批: "
+          f"{'是' if plan.get('requires_approval') else '否'}  ·  "
+          f"需备份: {'是' if plan.get('backup_required') else '否'}")
+
+    steps = plan.get("steps") or []
+    if not steps:
+        print("\n  没有可自动修复的问题。")
+        print("  ★ 不可自动修复的问题（数据库损坏 / 配置 / 凭据 / 业务数据）")
+        print("    只报告建议，请人工处理。\n")
+        return
+
+    print(f"\n  共 {len(steps)} 个修复步骤:\n")
+    for i, s in enumerate(steps, 1):
+        print(f"  [{i}] {s['name']}  ({s['action_id']}, {s['risk_level']})")
+        print(f"      发现: {s['finding']}")
+        print(f"      修改: {', '.join(s['will_change']) or '(无)'}")
+        print(f"      影响用户数据: {'是' if s['affects_user_data'] else '否'}")
+        print(f"      备份: {'需要' if s['backup_required'] else '不需要'}")
+        print(f"      验证: {s['verification']}")
+        print(f"      失败处理: {s['on_failure']}")
+        print()
+
+    print(f"  预计影响: {plan.get('estimated_impact')}")
+    print(f"  受影响路径: {len(plan.get('affected_paths') or [])} 个")
+    print(f"\n  ★ 计划尚未执行。要执行请显式指定 plan-id：")
+    print(f"      factory repair execute --plan-id {plan.get('plan_id')}\n")
+
+
+def _print_repair_result(res: dict) -> None:
+    """修复结果输出。"""
+    status = str(res.get("status") or "UNKNOWN")
+    sym = {"REPAIR_SUCCEEDED": "✓", "REPAIR_FAILED": "✗",
+           "REPAIR_PARTIALLY_SUCCEEDED": "!", "REPAIR_SKIPPED": "–",
+           "VERIFICATION_FAILED": "✗", "PLAN_REJECTED": "✗"}
+    print(f"\n  {sym.get(status, '?')} {status}")
+    if res.get("reason"):
+        print(f"    {res['reason']}")
+
+    for r in res.get("results") or []:
+        print(f"    {r.get('action_id')}: {r.get('status')} — {r.get('reason') or ''}")
+        if r.get("changed"):
+            print(f"      变更: {r['changed']}")
+
+    b, a = res.get("before") or {}, res.get("after") or {}
+    if b:
+        print(f"\n  诊断对比: {b.get('overall_status')} → {a.get('overall_status')}"
+              f"  (失败 {b.get('failed', 0)}→{a.get('failed', 0)}, "
+              f"警告 {b.get('warnings', 0)}→{a.get('warnings', 0)})")
+    print()
+
+def _print_diagnose(report: dict, *, verbose: bool = False) -> None:
+    """F-1 Doctor 的人类可读输出（只报告，不给修复动作）。
+
+    分组按 category，状态用符号直观区分；
+    WARN/FAIL 才显示 remediation（PASS 项不啰嗦）。
+    """
+    sym = {"PASS": "✓", "WARN": "!", "FAIL": "✗", "SKIPPED": "–", "UNKNOWN": "?"}
+    colors = {"PASS": "\033[32m", "WARN": "\033[33m", "FAIL": "\033[31m",
+              "SKIPPED": "\033[90m", "UNKNOWN": "\033[90m"}
+    reset = "\033[0m"
+
+    print(f"\n  AI Factory OS — 环境诊断（只读）")
+    print(f"  Root: {report.get('root')}")
+    print()
+
+    by_cat: dict[str, list[dict]] = {}
+    for r in report.get("results") or []:
+        by_cat.setdefault(str(r.get("category")), []).append(r)
+
+    for cat, items in by_cat.items():
+        print(f"  {cat}")
+        for r in items:
+            st = str(r.get("status"))
+            c = colors.get(st, "")
+            name = str(r.get("name") or "")
+            msg = str(r.get("message") or "")
+            sev = str(r.get("severity") or "")
+            sev_lbl = f"[{sev}]" if st in ("WARN", "FAIL") else ""
+            print(f"    {c}{sym.get(st, '?')}{reset} {name:<20} {msg}  {sev_lbl}")
+            if verbose and r.get("details"):
+                print(f"        details: {json.dumps(r['details'], ensure_ascii=False)}")
+            if st in ("WARN", "FAIL") and r.get("remediation"):
+                print(f"        → {r['remediation']}")
+        print()
+
+    s = report.get("summary") or {}
+    overall = str(s.get("overall_status") or "UNKNOWN")
+    c = colors.get(overall, "")
+    print(f"  {c}总结: {overall}{reset} — {s.get('reason', '')}")
+    print(f"    共 {s.get('total', 0)} 项: "
+          f"通过 {s.get('passed', 0)} · 警告 {s.get('warnings', 0)} · "
+          f"失败 {s.get('failed', 0)} · 跳过 {s.get('skipped', 0)} · "
+          f"无法检查 {s.get('unknown', 0)}")
+    print(f"    退出码: {report.get('exit_code')} "
+          f"(0=正常 1=警告 2=失败 3=无法完成)")
+    print(f"\n  说明: 本命令**只诊断不修复**。修复请等 `factory repair`（尚未提供）。\n")
+
+
 def _print_provider_setup(sub: str, r: dict) -> None:
     """provider add / doctor 的输出（说人话: 做了什么 + 下一步做什么）。"""
     if sub == "add":
@@ -4431,16 +5401,33 @@ def _print_provider_setup(sub: str, r: dict) -> None:
         print(f"    端点   : {r.get('base_url') or '(默认)'}")
         print(f"    模型   : {', '.join(r.get('models') or []) or '(未指定)'}")
         print(f"    key 来源: {r.get('env_ref')} ← {r.get('key_source')}")
+        # ★ P0.2: 状态逐项如实报（SAVED ≠ 连得通）
+        st = r.get("status") or []
+        _lbl = {
+            "SAVED": "配置已保存",
+            "CREDENTIAL_PRESENT": "key 已找到",
+            "CONNECTION_SUCCESS": "真实连接成功",
+            "MODEL_CALL_SUCCESS": "真实模型调用成功",
+            "FAILED": "失败",
+            "BLOCKED": "无法验证（缺凭据）",
+        }
+        print("    状态   : " + (" → ".join(_lbl.get(s, s) or s for s in st) or "-"))
         sm = r.get("smoke") or {}
-        if sm.get("attempted"):
-            print(f"    试连   : {'✓ ' + str(sm.get('note','')) if sm.get('ok') else '✗ ' + str(sm.get('error'))}")
+        if "MODEL_CALL_SUCCESS" in st:
+            print(f"    真连   : ✓ 模型回复: {str(sm.get('reply') or '')[:80]}")
+        elif sm.get("attempted"):
+            print(f"    真连   : ✗ {sm.get('error')}")
         else:
-            print("    试连   : 已跳过（未提供 key 或 --skip-test）")
-        print(f"\n  下一步: {r.get('next')}\n")
+            print(f"    真连   : — 未执行（{sm.get('reason') or '未提供 key'}）")
+            print("             配置已保存，但**尚未验证**能否真正连上。")
+        if "MODEL_CALL_SUCCESS" not in st:
+            print(f"\n  下一步: {r.get('next')}\n")
+        else:
+            print()
     else:
         print(f"\n  provider doctor: {r.get('summary')}")
         for c in (r.get("checks") or []):
-            print(f"    {'✓' if c.get('ok') else '✗'} {str(c.get('item')):<30} {c.get('detail')}")
+            print(f"    {'✓' if c.get('ok') else '✗'} {c.get('item')!s:<30} {c.get('detail')}")
         print(f"\n  {r.get('next')}\n")
 
 
@@ -4486,8 +5473,8 @@ def _print_tool(sub: str, r: dict) -> None:
         print(f"  工具 {r.get('count')} 个 · 共 {s.get('total')} · {s.get('by_status')}")
         for x in (r.get("tools") or [])[:40]:
             d = x if isinstance(x, dict) else {}
-            print(f"    {str(d.get('id')):<22} {str(d.get('name'))[:14]:<16} "
-                  f"{str(d.get('stage')):<4} {str(d.get('status'))}")
+            print(f"    {d.get('id')!s:<22} {str(d.get('name'))[:14]:<16} "
+                  f"{d.get('stage')!s:<4} {d.get('status')!s}")
     elif sub == "show":
         t = r.get("tool")
         print("  " + (json.dumps(t, ensure_ascii=False, indent=2) if t else "（未找到该工具）"))
@@ -4495,8 +5482,21 @@ def _print_tool(sub: str, r: dict) -> None:
         print(f"  {r.get('tool_id')} → {json.dumps(r.get('result'), ensure_ascii=False)[:600]}")
 
 
+def _mcp_env_pairs(values: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for raw in values or []:
+        text = str(raw)
+        if "=" not in text:
+            raise CliError(f"--env 需要 KEY=VALUE，收到: {text!r}", exit_code=2)
+        key, value = text.split("=", 1)
+        if not key.strip():
+            raise CliError("--env 的环境变量名不能为空", exit_code=2)
+        out[key.strip()] = value
+    return out
+
+
 def _dispatch_mcp(ctx: FactoryContext, args: Any) -> dict:
-    """factory mcp {scan,list,test} —— MCP 服务器的扫描/列出/连接测试。"""
+    """factory mcp {scan,list,test,install,update,uninstall,installed,installation}."""
     sub = str(getattr(args, "mcp_command", "") or "")
     if sub == "scan":
         from ai_factory_os.plugins.tools.discovery import discover_mcp_servers
@@ -4516,10 +5516,120 @@ def _dispatch_mcp(ctx: FactoryContext, args: Any) -> dict:
                 "plugins": [r if isinstance(r, (dict, str)) else getattr(r, "id", str(r))
                             for r in rows]}
     if sub == "test":
+        # ★ 2026-11-22（T2-B-03 / P-081）: 真实连接，不再返回固定 connected=False。
+        #   诊断路径：共用 StdioMCPClient（与 Kernel 托管同一套协议实现），
+        #   但**不注册、不写审计、不碰 kernel** —— 探测完立刻释放进程。
+        from ai_factory_os.infrastructure.plugins.mcp_runtime import (
+            probe_server,
+        )
 
-        mid = str(args.mcp_id)
-        return {"mcp_id": mid, "connected": False,
-                "note": f"MCPClient 可用（真连接需 {mid} 的启动命令；客户端构造见 plugins/mcp/client.py）"}
+        mid = str(getattr(args, "mcp_id", "") or "").strip()
+        argv: list[str] = []
+        if mid:
+            from ai_factory_os.infrastructure.plugins.kernel import get_plugin
+
+            p = get_plugin(ctx.root, mid)
+            if p is None:
+                return {"mcp_id": mid, "connected": False,
+                        "error": f"插件未注册: {mid}",
+                        "hint": "先投放 manifest 到 ops/plugins/manifests/ 再 list",
+                        "exit_code": 1}
+            cfg = p.get("configuration") or {}
+            cmd = str(cfg.get("command") or "").strip()
+            if not cmd:
+                return {"mcp_id": mid, "connected": False,
+                        "error": f"插件 {mid} 缺 configuration.command",
+                        "exit_code": 1}
+            argv = [cmd, *[str(x) for x in (cfg.get("args") or [])]]
+        else:
+            cmd = str(getattr(args, "command", "") or "").strip()
+            if not cmd:
+                return {"connected": False,
+                        "error": "需要 mcp_id 或 --command",
+                        "exit_code": 2}
+            argv = [cmd, *[str(x) for x in (getattr(args, "mcp_args", None) or [])]]
+
+        out = probe_server(argv, timeout=float(getattr(args, "timeout", 60.0) or 60.0))
+        out["mcp_id"] = mid
+        out["exit_code"] = 0 if out.get("connected") else 1
+        return out
+    if sub == "installed":
+        from ai_factory_os.infrastructure.plugins.mcp_installer import list_installations
+
+        return list_installations(ctx.root, actor="cli")
+    if sub == "installation":
+        from ai_factory_os.infrastructure.plugins.mcp_installer import (
+            InstallationError,
+            get_installation,
+        )
+
+        try:
+            return get_installation(
+                ctx.root, str(args.plugin_id), actor="cli", reveal_paths=False,
+            )
+        except InstallationError as exc:
+            raise CliError(str(exc), exit_code=1) from exc
+    if sub == "install":
+        from ai_factory_os.infrastructure.plugins.mcp_installer import (
+            InstallationError,
+            InstallSpec,
+            install_mcp_server,
+        )
+
+        try:
+            return install_mcp_server(
+                ctx.root,
+                str(args.plugin_id),
+                InstallSpec(
+                    source=str(args.source),
+                    package=str(args.package or ""),
+                    version=str(args.version or ""),
+                    command=str(getattr(args, "local_command", "") or ""),
+                    server_args=list(getattr(args, "server_args", None) or []),
+                    env=_mcp_env_pairs(getattr(args, "env", None)),
+                    permissions=list(getattr(args, "permissions", None) or []),
+                    timeout=float(getattr(args, "timeout", 60.0) or 60.0),
+                    name=str(getattr(args, "name", "") or ""),
+                ),
+                actor="cli",
+            )
+        except InstallationError as exc:
+            raise CliError(str(exc), exit_code=1) from exc
+    if sub == "update":
+        from ai_factory_os.infrastructure.plugins.mcp_installer import (
+            InstallationError,
+            update_mcp_server,
+        )
+
+        overrides: dict[str, Any] = {}
+        for name in ("source", "package", "version", "name", "timeout"):
+            value = getattr(args, name, None)
+            if value is not None:
+                overrides[name] = value
+        if getattr(args, "local_command", None) is not None:
+            overrides["command"] = args.local_command
+        if getattr(args, "server_args", None) is not None:
+            overrides["server_args"] = list(args.server_args)
+        if getattr(args, "permissions", None) is not None:
+            overrides["permissions"] = list(args.permissions)
+        if getattr(args, "env", None) is not None:
+            overrides["env"] = _mcp_env_pairs(args.env)
+        try:
+            return update_mcp_server(
+                ctx.root, str(args.plugin_id), overrides=overrides, actor="cli",
+            )
+        except InstallationError as exc:
+            raise CliError(str(exc), exit_code=1) from exc
+    if sub == "uninstall":
+        from ai_factory_os.infrastructure.plugins.mcp_installer import (
+            InstallationError,
+            uninstall_mcp_server,
+        )
+
+        try:
+            return uninstall_mcp_server(ctx.root, str(args.plugin_id), actor="cli")
+        except InstallationError as exc:
+            raise CliError(str(exc), exit_code=1) from exc
     raise CliError(f"unknown mcp command: {sub}", exit_code=2)
 
 
@@ -4527,11 +5637,45 @@ def _print_mcp(sub: str, r: dict) -> None:
     if sub == "scan":
         print(f"  发现 MCP 服务器 {r.get('count')} 个:")
         for s in (r.get("servers") or []):
-            print(f"    {str(s.get('id') or s.get('name')):<20} {str(s.get('path') or '')[:56]}")
+            print(f"    {s.get('id') or s.get('name')!s:<20} {str(s.get('path') or '')[:56]}")
     elif sub == "list":
         print(f"  已注册 MCP/插件 {r.get('count')} 个")
-    else:
-        print(f"  {r.get('mcp_id')}: connected={r.get('connected')} {r.get('error') or r.get('note') or ''}")
+    elif sub == "test":
+        # ★ 2026-11-22（T2-B-03 / P-081）: 打印真实连接结果
+        if r.get("connected"):
+            print(f"  {r.get('mcp_id') or r.get('argv', [''])[0]}: 已连接")
+            print(f"    argv:  {' '.join(r.get('argv') or [])}")
+            print(f"    pid:   {r.get('pid')}")
+            print(f"    工具:  {r.get('tool_count')} 个")
+            for t in (r.get("tools") or [])[:20]:
+                print(f"      - {t}")
+        else:
+            print(f"  {r.get('mcp_id') or ''}: 连接失败")
+            print(f"    argv:  {' '.join(r.get('argv') or [])}")
+            print(f"    原因:  {r.get('error')}")
+    elif sub == "installed":
+        print(f"  已安装 MCP Server {r.get('count')} 个")
+        for item in r.get("items") or []:
+            print(f"    {item.get('plugin_id'):<28} {item.get('source')} "
+                  f"{item.get('installed_version')}  {item.get('status')}")
+    elif sub == "installation":
+        print(f"  {r.get('plugin_id')}  {r.get('status')}")
+        print(f"    来源:   {r.get('source')} {r.get('package') or ''}")
+        print(f"    版本:   请求 {r.get('requested_version')} → 安装 {r.get('installed_version')}")
+        print(f"    命令:   {r.get('command')} {' '.join(r.get('server_args') or [])}")
+        print(f"    env:    {', '.join(r.get('env_keys') or []) or '-'}")
+        print(f"    Kernel: {r.get('kernel')}")
+        probe = (r.get("evidence") or {}).get("probe") or {}
+        print(f"    探活:   tools={probe.get('tool_count', 0)} initialized={probe.get('initialized')}")
+    elif sub in ("install", "update"):
+        action = "已安装" if sub == "install" else "已更新"
+        print(f"  {r.get('plugin_id')}: {action} {r.get('installed_version')}")
+        print(f"    来源: {r.get('source')} {r.get('package') or ''}")
+        print(f"    探活: {(r.get('evidence') or {}).get('probe', {}).get('tool_count', 0)} 个工具")
+        if r.get("idempotent"):
+            print("    幂等: 配置未变化")
+    elif sub == "uninstall":
+        print(f"  {r.get('plugin_id')}: 已卸载（停止={r.get('stopped')}）")
 
 
 def _dispatch_discover(ctx: FactoryContext, args: Any) -> dict:
@@ -4540,7 +5684,9 @@ def _dispatch_discover(ctx: FactoryContext, args: Any) -> dict:
     ★ 这是「扫描 → 注册 → 调用」里的**第一步**。
     """
     from ai_factory_os.plugins.tools.discovery import (
-        discover_ai_clis, discover_all, discover_mcp_servers,
+        discover_ai_clis,
+        discover_all,
+        discover_mcp_servers,
     )
 
     what = str(getattr(args, "what", "all") or "all")
@@ -4564,8 +5710,8 @@ def _print_discover(what: str, r: dict) -> None:
     print(f"  扫描 {r.get('what') or what}: 发现 {r.get('count')} 项")
     for x in (r.get("items") or [])[:20]:
         d = x if isinstance(x, dict) else {}
-        print(f"    {str(d.get('id') or d.get('name')):<20} "
-              f"{str(d.get('kind') or d.get('type') or ''):<12} "
+        print(f"    {d.get('id') or d.get('name')!s:<20} "
+              f"{d.get('kind') or d.get('type') or ''!s:<12} "
               f"{str(d.get('path') or d.get('command') or '')[:50]}")
 
 
@@ -4606,7 +5752,219 @@ def _dispatch_provider(ctx: FactoryContext, args: Any) -> dict:
         return cmd_provider_add(ctx, args)
     if args.provider_command == "doctor":
         return cmd_provider_doctor(ctx, args)
+    if args.provider_command == "use":
+        return cmd_provider_use(ctx, args)
+    # ★ 2026-11-21（Provider/Model 管理 v1）: 生命周期命令 → 统一服务层
+    if args.provider_command in ("update", "enable", "disable", "remove", "fallback"):
+        return _manage_provider(ctx, args)
     raise CliError(f"unknown provider command: {args.provider_command}", exit_code=2)
+
+
+def _manage_provider(ctx: FactoryContext, args: Any) -> dict:
+    """Provider 生命周期管理 —— 全部走 `management` 统一服务（不在此重写逻辑）。"""
+    import json as _json
+
+    from ai_factory_os.infrastructure.llm.providers import management as M
+
+    act = str(getattr(args, "provider_command", "") or "")
+    pid = str(getattr(args, "provider_id", "") or "")
+    try:
+        if act == "update":
+            fields: dict[str, Any] = {}
+            if getattr(args, "base_url", None) is not None:
+                fields["base_url"] = args.base_url
+            if getattr(args, "models", None) is not None:
+                fields["models"] = [x.strip() for x in str(args.models).split(",") if x.strip()]
+            if getattr(args, "env", None) is not None:
+                e = str(args.env).strip()
+                fields["api_key_ref"] = e if e.startswith("env:") else (f"env:{e}" if e else "")
+            if getattr(args, "metadata", None) is not None:
+                import json as _json
+                try:
+                    _md = _json.loads(str(args.metadata))
+                except ValueError as exc:
+                    raise M.ManagementError(f"--metadata 不是合法 JSON: {exc}") from exc
+                if not isinstance(_md, dict):
+                    raise M.ManagementError("--metadata 必须是 JSON 对象")
+                fields["metadata"] = _md
+            if not fields:
+                raise M.ManagementError(
+                    "没有要更新的字段（给 --base-url/--models/--env/--metadata）")
+            return M.provider_update(ctx.root, pid, **fields)
+        if act == "enable":
+            return M.provider_enable(ctx.root, pid)
+        if act == "disable":
+            return M.provider_disable(ctx.root, pid)
+        if act == "remove":
+            return M.provider_remove(ctx.root, pid, force=bool(getattr(args, "force", False)))
+        if act == "fallback":
+            raw = str(getattr(args, "chain", "") or "").strip()
+            chain = [x.strip() for x in raw.split(",")] if raw else None
+            return M.provider_fallback(ctx.root, set_chain=chain)
+    except M.ManagementError as exc:
+        raise CliError(str(exc), exit_code=1) from exc
+    raise CliError(f"unknown provider command: {act}", exit_code=2)
+
+
+def _dispatch_model(ctx: FactoryContext, args: Any) -> dict:
+    """factory model —— Model 管理（复用 ModelCatalog，不新建实体）。"""
+    from ai_factory_os.infrastructure.llm.providers import management as M
+
+    act = str(getattr(args, "model_command", "") or "")
+    mid = str(getattr(args, "model_id", "") or "")
+    prov = str(getattr(args, "provider", "") or "")
+    try:
+        if act == "list":
+            return M.model_list(ctx.root, provider_id=prov,
+                                include_disabled=bool(getattr(args, "all", False)))
+        if act == "show":
+            return M.model_show(ctx.root, mid, provider_id=prov)
+        if act == "register":
+            # ★ 2026-11-21: 未给 --capabilities 时传 None（= 不覆盖已有值），
+            #   而不是空列表（空列表会被当成"把能力清空"）
+            _caps_raw = getattr(args, "capabilities", None)
+            caps = (None if not _caps_raw else
+                    [x.strip() for x in str(_caps_raw).split(",") if x.strip()])
+            return M.model_register(
+                ctx.root, mid, provider_id=prov, capabilities=caps,
+                context_window=getattr(args, "context_window", None),
+                cost_input=getattr(args, "cost_input", None),
+                cost_output=getattr(args, "cost_output", None))
+        if act == "update":
+            fields: dict[str, Any] = {}
+            for _k, _a in (("capabilities", "capabilities"),
+                           ("context_window", "context_window"),
+                           ("cost_input", "cost_input"),
+                           ("cost_output", "cost_output")):
+                _v = getattr(args, _a, None)
+                if _v is not None:
+                    fields[_k] = ([x.strip() for x in str(_v).split(",") if x.strip()]
+                                  if _k == "capabilities" else _v)
+            if not fields:
+                raise M.ManagementError("没有要更新的字段")
+            return M.model_update(ctx.root, mid, **fields)
+        if act in ("enable", "disable"):
+            return M.model_set_enabled(ctx.root, mid, act == "enable")
+        if act == "remove":
+            return M.model_remove(ctx.root, mid, force=bool(getattr(args, "force", False)))
+        if act == "test":
+            return _model_test(ctx, mid, prov)
+        if act == "capabilities":
+            return M.model_capability_report(ctx.root, mid, provider_id=prov)
+        if act == "consistency":
+            return M.model_consistency(ctx.root)
+        if act == "vocabulary":
+            from ai_factory_os.infrastructure.llm.providers import capability_contract as CC
+
+            models = M.model_list(ctx.root, include_disabled=True)
+            rows = models.get("models") if isinstance(models, dict) else None
+            md = {}
+            if isinstance(rows, list):
+                for r in rows:
+                    mid = str((r or {}).get("model_id") or "")
+                    if mid:
+                        md[mid] = r
+            from providers.definitions import DEFAULT_CAPABILITY_PROFILES as _P
+
+            rep = CC.validate_all(models=md, profiles=_P)
+            return {"ok": not rep.has_blocking_issue, **rep.to_dict()}
+        if act == "verify":
+            from ai_factory_os.infrastructure.llm.providers import capability_verification as CV
+
+            caps = (list(CV.CAPABILITIES) if str(getattr(args, "capability", "chat")) == "all"
+                    else [str(getattr(args, "capability", "chat"))])
+            results = []
+            try:
+                for cap in caps:
+                    results.append(CV.verify(
+                        ctx.root, provider_id=prov, model_id=mid, capability=cap,
+                        note=str(getattr(args, "note", "") or "")))
+            except CV.CapabilityVerificationError as exc:
+                raise CliError(str(exc), exit_code=1) from exc
+            if len(results) == 1:
+                return {"ok": results[0]["ok"], "single": True, "result": results[0],
+                        "results": results}
+            return {"ok": all(r["ok"] for r in results), "single": False,
+                    "results": results}
+        if act == "verifications":
+            from ai_factory_os.infrastructure.llm.providers import capability_verification as CV
+
+            return CV.list_verifications(
+                ctx.root,
+                provider_id=prov,
+                model_id=str(getattr(args, "model", "") or ""),
+                capability=str(getattr(args, "capability", "") or ""),
+                include_stale=not bool(getattr(args, "fresh_only", False)))
+        if act == "discover":
+            from ai_factory_os.infrastructure.llm.providers import discovery as D
+
+            try:
+                r = D.discover(ctx.root, prov,
+                               timeout=int(getattr(args, "timeout", 20) or 20))
+            except D.DiscoveryError as exc:
+                raise CliError(str(exc), exit_code=1) from exc
+            return {"ok": r.get("status") == "ok", "discovery": r}
+        if act == "discovery":
+            from ai_factory_os.infrastructure.llm.providers import discovery as D
+
+            sub2 = str(getattr(args, "discovery_action", "list") or "list")
+            if sub2 == "latest":
+                if not prov:
+                    raise CliError("discovery latest 需要 --provider", exit_code=1)
+                return {"ok": True, "latest": D.latest_observation(ctx.root, prov)}
+            return D.list_discoveries(ctx.root, provider_id=prov,
+                                      ok_only=bool(getattr(args, "ok_only", False)),
+                                      limit=int(getattr(args, "limit", 0) or 0))
+    except M.ManagementError as exc:
+        raise CliError(str(exc), exit_code=1) from exc
+    raise CliError(f"unknown model command: {act}", exit_code=2)
+
+
+def _model_test(ctx: FactoryContext, model_id: str, provider_id: str) -> dict:
+    """模型**连通性**测试 —— 复用 provider test 的同一条真实调用链。
+
+    ★ 与 `factory model verify` 的职责边界（2026-11-21 裁决，不得混用）：
+
+       model test   = 连通性/可用性诊断。回答"这个模型现在能不能响应"。
+                      只打一次最小请求，**不写** Verification / Evidence 记录。
+       model verify = 能力验证。回答"某项能力（chat/streaming/tool_calling/
+                      json_mode/structured_output）是否真验过、证据在哪、是否仍有效"。
+                      每次都落 ver-* + EVD-*，绑定 config/schema 指纹，可过期。
+
+    ★ 为什么 test **不**自动写验证记录：
+      自动写会让"临时排障"变成"永久能力声明"，还会在失败时反复污染验证台账
+      （一条 FAIL 记录会让 verified 层立刻降级）。两者口径必须分开：
+      test 是诊断，verify 是断言。想断言就显式跑 verify。
+    """
+    from ai_factory_os.infrastructure.llm.providers import management as M
+
+    cat = M._catalog(ctx.root)  # noqa: SLF001 — 同模块内的唯一目录读取
+    info = None
+    for m in cat.list_models(include_disabled=True):
+        if m.model_id == model_id and (not provider_id or m.provider_id == provider_id):
+            info = m
+            break
+    if info is None:
+        raise CliError(f"模型不存在: {model_id}", exit_code=1)
+    pre = M.provider_test_result(ctx.root, info.provider_id, model=model_id)
+    if not pre.get("ok"):
+        return {"ok": False, "model_id": model_id, "provider_id": info.provider_id,
+                "category": pre.get("category"), "stage": "precheck",
+                "reason": pre.get("reason")}
+    # 走真实调用（与 `factory provider test --model` 完全相同的一条路）
+    import argparse
+
+    args = argparse.Namespace(provider_id=info.provider_id, model=model_id, prompt=None)
+    try:
+        res = cmd_provider_test(ctx, args)
+    except Exception as exc:  # noqa: BLE001 — 调用失败要归类，不许吞
+        return {"ok": False, "model_id": model_id, "provider_id": info.provider_id,
+                "category": M.classify_error(str(exc)), "stage": "call",
+                "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    ok = str(res.get("status") or "").upper() in ("SUCCESS", "OK")
+    return {"ok": ok, "model_id": model_id, "provider_id": info.provider_id,
+            "category": "ready" if ok else M.classify_error(str(res.get("error") or res)),
+            "stage": "call", "result": res}
 
 
 def _dispatch_workspace(ctx: FactoryContext, args: Any) -> dict:
@@ -4740,28 +6098,50 @@ def _dispatch_console(ctx: FactoryContext, args: Any) -> dict:
     raise CliError(f"unknown console command: {args.console_command}", exit_code=2)
 
 
+def _create_api_application(ctx: FactoryContext) -> Any:
+    """Build the API app with this command's explicit data root.
+
+    Authentication is fail-closed: a missing/invalid credential configuration
+    stops startup rather than silently serving the production root.
+    """
+    from apps.api.main import create_app
+    from apps.api.security import ApiConfigError
+
+    try:
+        return create_app(root=Path(ctx.root))
+    except ApiConfigError as exc:
+        raise CliError(f"API 安全配置无效, 服务未启动: {exc}", exit_code=2) from exc
+
+
 def _run_serve(ctx: FactoryContext, args: Any) -> int:
-    """`factory serve` —— 一条命令起 API + 最小界面（只读视图; Ctrl-C 停 ✓）。
+    """`factory serve` —— 一条命令起 API + 最小界面（受保护; Ctrl-C 停 ✓）。
 
     ★ 2026-09-22（Founder 点单"发布交付链: factory serve 一条命令起 API + 最小界面"）:
       以前要记"哪个脚本 + 哪个端口 + 什么参数" ✗ ⇒ 现在一条命令, 起来后把地址打给人看 ✓。
     """
-    import os as _os
-
     _host = str(getattr(args, "host", "127.0.0.1") or "127.0.0.1")
     _port = int(getattr(args, "port", 8011) or 8011)
-    _os.environ.setdefault("FACTORY_ROOT", str(getattr(ctx, "root", "")))
-    print("  AI Factory OS · 只读界面已启动")
-    print(f"    地址: http://{_host}:{_port}/")
-    print(f"    API : http://{_host}:{_port}/api/health · /api/trees …")
-    print(f"    数据: {getattr(ctx, 'root', '')}（只读 ✓ 不改数据）")
-    print("    Ctrl-C 停")
     try:
         import uvicorn
-
-        from apps.api.main import app as _app
-
-        uvicorn.run(_app, host=_host, port=_port, log_level="warning")
+    except ImportError as exc:
+        raise CliError(
+            "`factory serve` 需要 uvicorn（pip install uvicorn）",
+            exit_code=1,
+        ) from exc
+    application = _create_api_application(ctx)
+    print("  AI Factory OS · API 已启动（Bearer Token 认证）")
+    print(f"    地址: http://{_host}:{_port}/")
+    print(f"    API : http://{_host}:{_port}/api/health · /api/trees …")
+    print(f"    数据: {getattr(ctx, 'root', '')}（请求审计写入 <root>/audit）")
+    print("    Ctrl-C 停")
+    try:
+        uvicorn.run(
+            application,
+            host=_host,
+            port=_port,
+            log_level="warning",
+            workers=1,
+        )
     except KeyboardInterrupt:
         pass
     return 0
@@ -4773,8 +6153,7 @@ def cmd_console_domain(ctx: FactoryContext, args: Any) -> dict:
     ★ 2026-09-22（Founder: "kanban 的'活动'域" + "都要"）: 以前只有七域汇总, 想看某域里**每条**得自己猜 ✗。
     """
     from ai_factory_os.infrastructure.events.types import EventType
-
-    from apps.cli.commands import SOURCE, _open_console_service   # 复用 console 那套（同一份快照 ✓）
+    from apps.cli.commands import SOURCE, _open_console_service  # 复用 console 那套（同一份快照 ✓）
 
     dom = str(args.console_command)
     with ctx.logger_scope() as logger:
@@ -4832,6 +6211,9 @@ def _print_output(args: Any, result: dict) -> None:
         return
     if args.command == "init":
         _print_init(result)
+    elif args.command == "doctor":
+        # ★ P0 修复: doctor 走 provider 的 setup 打印器（doctor 的 summary/checks 在那里渲染）
+        _print_provider_setup("doctor", result)
     elif args.command == "task":
         _print_task(args.task_command, result)
     elif args.command == "conversation":
@@ -4914,6 +6296,8 @@ def _print_output(args: Any, result: dict) -> None:
         _print_provider(args.provider_command, result)
         if args.provider_command in ("add", "doctor"):
             _print_provider_setup(args.provider_command, result)
+    elif args.command == "model":
+        _print_model(args.model_command, result)
     elif args.command == "tool":
         _print_tool(args.tool_command, result)
     elif args.command == "mcp":
@@ -5314,8 +6698,8 @@ def _print_dashboard(r: dict) -> None:
 
 
 def _print_metrics(r: dict) -> None:
-    from metrics.types import FactoryMetrics, WorkspaceComparison
     from metrics.reports import format_metrics, format_workspace_comparison
+    from metrics.types import FactoryMetrics, WorkspaceComparison
 
     if r.get("workspace"):  # metrics --workspace → 项目对比报告 (Phase 6B, ADR-0017)
         print(format_workspace_comparison(WorkspaceComparison.model_validate(r["comparison"])))
@@ -5358,7 +6742,7 @@ def _print_knowledge(sub: str, r: dict) -> None:
         return
 
 
-def _plan_not_found(plan_id: str) -> "CliError":
+def _plan_not_found(plan_id: str) -> CliError:
     """树没找到时的统一报错（★ 2026-09-24: 传错 id 类型要给正确指引 ✗）。
 
     Founder 实测: 会话里拿**项目 id**（P-xxx）查树 ⇒ 只回"任务树不存在"⇒
@@ -5417,79 +6801,375 @@ def _print_project(sub: str, r: dict) -> None:
                 _c = _d.get("content")
                 print(json.dumps(_c, ensure_ascii=False, indent=2)[:4000] if _c else "  （没有内容 ✗）")
     elif sub == "show":
-        # ★ 2026-09-24（Founder: 「项目详情太乱了, 需要真实展示项目情况/任务情况/文档情况」✓）
-        #   四段: 项目情况 → 任务情况 → 文档情况 → 团队与能力; 数据全从真源读, 读不到如实留空 ✗不编
-        p = r["project"]
-        _dl_ = r.get("detected_language") or ""
-        _df_ = r.get("detected_framework") or ""
-        _lang = _dl_ or p.get("language") or "unknown"
-        _fw = _df_ or p.get("framework") or "-"
-        print(f"{p['name']}    {p.get('status') or ''} · {_lang}")
-        print()
-        print("  ── 项目情况 ──")
-        print(f"    说明        {p.get('description') or '（未记录说明）'}")
-        print(f"    仓库        {p.get('repository') or '-'}")
-        print(f"    语言/框架   {_lang}{'（自动识别）' if _dl_ else ''} · {_fw}")
-        print(f"    需求理解    {int(r.get('facts') or 0)} 条事实（knowledge/facts.json）")
-        print()
-        print("  ── 任务情况 ──")
-        _tr = r.get("trees") or []
-        _dist = r.get("status_dist") or {}
-        if _tr:
-            _tot_l = sum(int(x.get("leaves") or 0) for x in _tr)
-            _tot_d = sum(int(x.get("done") or 0) for x in _tr)
-            _pct = (100.0 * _tot_d / _tot_l) if _tot_l else 0.0
-            print(f"    树          {len(_tr)} 棵 · 叶 {_tot_l} · 完成 {_tot_d}（{_pct:.1f}%）")
-            for _x in _tr:
-                print(f"      {_x['plan_id']:<22} 叶 {_x['leaves']:>4} · 完成 {_x['done']:>4}"
-                      f"  {_x['percent']:>5.1f}%")
-            if _dist:
-                _map = {"done": "完成", "todo": "待做", "pending": "待做",
-                        "in_progress": "进行中", "claimed": "已认领"}
-                print("    分布        " + " · ".join(f"{_map.get(k, k)} {v}"
-                                                      for k, v in sorted(_dist.items())))
-            print(f"    下一步      factory tasktree todo {_tr[0]['plan_id']}    （逐叶清单）")
-            print(f"                factory tasktree flow {_tr[0]['plan_id']}    （功能链路图）")
+        _print_project_show(r)
+
+
+def _print_project_show(r: dict) -> None:
+    """项目详情 —— ★ 2026-11-21 真实性审计后重写。
+
+    核心规矩（对应本轮修复）：
+      · 不再把「查不到」显示成 0 / 「还没有」
+      · 仓库显示**实况**（存在? git? 文件数），不是只抄登记路径
+      · 语言区分「识别过但没有可识别源码」与「识别不了」
+      · 有 Plan 没叶 ⇒ 明确说「尚未拆出叶」，不说「没有树」
+      · 能力区分**系统已注册**与**本项目已关联**
+    """
+    p = r["project"]
+    d = r.get("detail") or {}
+
+    def _st(field):
+        return str(field.get("state") or "unknown") if isinstance(field, dict) else "unknown"
+
+    def _note(field):
+        return str(field.get("note") or "") if isinstance(field, dict) else ""
+
+    _langf = d.get("language") or {}
+    _langv = (_langf.get("value") or {}) if isinstance(_langf, dict) else {}
+    _lang = str(_langv.get("language") or "")
+    _fw = str(_langv.get("framework") or "")
+
+    _head_lang = _lang if _lang and _lang != "unknown" else "unknown"
+    print(f"{p['name']}    {p.get('status') or ''} · {_head_lang}")
+    print()
+
+    print("  ── 项目情况 ──")
+    _desc = str(p.get("description") or "").strip()
+    print(f"    说明        {_desc or '（未记录说明）'}")
+
+    _repo = d.get("repository") or {}
+    _rv = (_repo.get("value") or {}) if isinstance(_repo, dict) else {}
+    _rpath = str(_rv.get("path") or p.get("repository") or "") or "-"
+    _rst = _st(_repo)
+    if _rst == "present":
+        _git = f"git:{_rv.get('branch') or '(detached)'} @{_rv.get('head') or '?'}"
+        print(f"    仓库        {_rpath}")
+        print(f"                ✓ {_git} · {int(_rv.get('files') or 0)} 个文件")
+    elif _rst == "empty":
+        print(f"    仓库        {_rpath}")
+        print(f"                {_note(_repo) or '（空 git 仓库）'}")
+    elif _rst == "missing":
+        print(f"    仓库        {_rpath}")
+        print(f"                ✗ {_note(_repo) or '路径不存在'}")
+        if _rv.get("exists"):
+            print(f"                  （{int(_rv.get('files') or 0)} 个文件）")
+    elif _rst == "error":
+        print(f"    仓库        {_rpath}")
+        print(f"                ! 查询失败: {_repo.get('error') or '未知错误'}")
+    else:
+        print(f"    仓库        {_rpath}")
+
+    _lf_st = _st(_langf)
+    if _lf_st == "present":
+        print(f"    语言/框架   {_lang}{' · ' + _fw if _fw else ''}（对仓库实时识别）")
+    elif _lf_st == "empty":
+        print(f"    语言/框架   unknown —— {_note(_langf)}")
+    elif _lf_st in ("unknown", "missing"):
+        print(f"    语言/框架   无法判定 —— {_note(_langf)}")
+    else:
+        print(f"    语言/框架   ! 识别失败: {_langf.get('error') or ''}")
+
+    _facts = d.get("facts") or {}
+    _fv = (_facts.get("value") or {}) if isinstance(_facts, dict) else {}
+    _fst = _st(_facts)
+    if _fst == "present":
+        print(f"    需求理解    {_fv.get('count')} 条事实（{', '.join(_fv.get('files') or [])}）")
+    elif _fst == "empty":
+        print(f"    需求理解    0 条 —— {_note(_facts)}")
+    elif _fst == "missing":
+        print(f"    需求理解    — {_note(_facts)}")
+    elif _fst == "error":
+        print(f"    需求理解    ! 读取失败: {_facts.get('error')}")
+    else:
+        print("    需求理解    ? 无法判定")
+    print()
+
+    print("  ── 任务情况 ──")
+    _trees = d.get("trees") or {}
+    _tv = (_trees.get("value") or {}) if isinstance(_trees, dict) else {}
+    _tst = _st(_trees)
+    _plans = _tv.get("plans") or []
+    if _tst == "present":
+        _tl = sum(int(x.get("leaves") or 0) for x in _plans)
+        _td = sum(int(x.get("done") or 0) for x in _plans)
+        _pct = (100.0 * _td / _tl) if _tl else 0.0
+        print(f"    树          {len(_plans)} 棵 · 叶 {_tl} · 完成 {_td}（{_pct:.1f}%）")
+        for _x in _plans:
+            print(f"      {_x['plan_id']:<22} 节点 {_x['nodes']:>3} · 叶 {_x['leaves']:>4} · "
+                  f"完成 {_x['done']:>4}  {_x['percent']:>5.1f}%")
+        print(f"    下一步      factory tasktree todo {_plans[0]['plan_id']}    （逐叶清单）")
+    elif _tst == "unscanned":
+        print(f"    树          {len(_plans)} 棵（**尚未拆出可执行叶**）")
+        for _x in _plans:
+            print(f"      {_x['plan_id']:<22} 节点 {_x['nodes']:>3} · 叶 0")
+        print("    下一步      factory tasktree expand <plan> --node <域id> --deep   （细拆出叶）")
+    elif _tst == "missing":
+        _tot = int(_tv.get("plans_total") or 0)
+        _tail = f"（系统内其他项目有 {_tot} 棵）" if _tot else ""
+        print(f"    树          （该项目还没有任务树）{_tail}")
+        print(f"                factory chain \"需求\" --project {p.get('id') or ''} 起一棵 ✓")
+    elif _tst == "error":
+        print(f"    树          ! 查询失败: {_trees.get('error')}")
+    else:
+        print("    树          ? 无法判定")
+    print()
+
+    print("  ── 文档情况 ──")
+    _docs = d.get("docs") or {}
+    for _key, _label in (("prds", "PRD     "), ("artifacts", "分析产物"), ("repo_docs", "仓库文档")):
+        _f = _docs.get(_key) or {}
+        _s = _st(_f)
+        _v = _f.get("value")
+        if _s == "present":
+            _n = len(_v or [])
+            if _key == "prds":
+                print(f"    {_label}　{_n} 份")
+                for _x in (_v or [])[:6]:
+                    print(f"      {_x.get('id')}  {_x.get('status') or ''}")
+            elif _key == "artifacts":
+                print(f"    {_label}　{_n} 份: " + " / ".join(
+                    str(x.get("type") or "?") for x in (_v or [])[:6]))
+            else:
+                print(f"    {_label}　{_n} 个（仓库内扫描所得）")
+                for _x in (_v or [])[:6]:
+                    print(f"      {_x}")
+        elif _s == "empty":
+            print(f"    {_label}　0 —— {_note(_f) or '已查，确实没有'}")
+        elif _s == "missing":
+            print(f"    {_label}　— {_note(_f) or '尚未登记'}")
+        elif _s == "error":
+            print(f"    {_label}　! {_f.get('error')}")
         else:
-            print("    树          （还没有）⇒ factory chain \"需求\" --project "
-                  f"{p.get('id') or ''} 起一棵 ✓")
-        print()
-        print("  ── 文档情况 ──")
-        _prds = r.get("prds") or []
-        if _prds:
-            print(f"    PRD         {len(_prds)} 份")
-            for _x in _prds:
-                _c = f"（会话 {_x['conversation_id']}）" if _x.get("conversation_id") else ""
-                print(f"      {_x['id']:<24} {_x.get('status') or ''} {_c}")
+            print(f"    {_label}　? 无法判定")
+    _vs = r.get("verify_scripts") or []
+    if _vs:
+        print(f"    自检脚本   {len(_vs)} 个（{_vs[0].split('/')[-1][:26]}… 等）")
+    print()
+
+    print("  ── 团队与能力 ──")
+    _cap = d.get("capabilities") or {}
+    for _key, _label in (("agents", "agents"), ("skills", "skills"), ("workflows", "workflows")):
+        _f = _cap.get(_key) or {}
+        _s = _st(_f)
+        _v = (_f.get("value") or {}) if isinstance(_f, dict) else {}
+        if _s == "present":
+            _sys = _v.get("system")
+            _lnk = _v.get("linked")
+            _extra = f"　本项目关联 {_lnk}" if _lnk is not None else "　（无项目字段）"
+            print(f"    {_label:<10} 系统已注册 {_sys}{_extra}")
+        elif _s == "empty":
+            print(f"    {_label:<10} 系统已注册 0（已查，确实没有）")
+        elif _s == "error":
+            print(f"    {_label:<10} ! 查询失败: {_f.get('error')}")
         else:
-            print("    PRD         （还没有）")
-        _arts = r.get("artifacts") or []
-        if _arts:
-            print(f"    分析产物    {len(_arts)} 份: " + " / ".join(_a.get("type") or "?" for _a in _arts))
+            print(f"    {_label}　? 无法判定")
+    if _st(_cap.get("agents")) == "empty":
+        print("    提示        系统级能力池为空 ⇒ 先 `factory agent` 注册，才能给项目派活")
+
+
+def _print_model(sub: str, r: dict) -> None:
+    """factory model 输出。"""
+    if sub == "list":
+        rows = r.get("models") or []
+        if not rows:
+            print("（没有模型条目）")
+            return
+        print(f"  {'model_id':<28} {'provider':<14} {'on':<4} {'ctx':>9}  capabilities")
+        print(f"  {'-'*28} {'-'*14} {'-'*4} {'-'*9}  {'-'*30}")
+        for m in rows:
+            _on = "✓" if m.get("enabled") else "✗"
+            _ctx = m.get("context_window")
+            _ph = " (placeholder)" if m.get("placeholder") else ""
+            print(f"  {m['model_id']:<28} {m['provider_id']:<14} {_on:<4} "
+                  f"{(_ctx if _ctx else '-'):>9}  {', '.join(m.get('capabilities') or []) or '-'}{_ph}")
+        print(f"{r.get('count')} models (source: {r.get('source')})")
+        return
+    if sub == "show":
+        m = r.get("model") or {}
+        print(f"{m.get('model_id')}  provider={m.get('provider_id')}")
+        print(f"  enabled:        {'是' if m.get('enabled') else '否'}")
+        print(f"  capabilities:   {', '.join(m.get('capabilities') or []) or '-'}")
+        print(f"  context_window: {m.get('context_window') if m.get('context_window') else '-'}")
+        _c = m.get("cost") or {}
+        print(f"  cost:           in={_c.get('input_per_1k')} out={_c.get('output_per_1k')} USD/1K")
+        if m.get("placeholder"):
+            print(f"  ⚠ placeholder:  {m.get('evidence') or '元数据占位，未验证真实存在'}")
+        return
+    if sub == "consistency":
+        print(f"providers.json 声明 {r.get('declared_total')} 个模型 · "
+              f"models.json 登记 {r.get('catalog_total')} 个")
+        any_issue = False
+        if r.get("gap_count"):
+            any_issue = True
+            print(f"\n⚠ {r.get('gap_count')} 个模型缺少元数据（仍可调用，但无能力/上下文/费用信息）:")
+            for g in r.get("gaps") or []:
+                print(f"    {g['provider_id']:<14} {g['model_id']}")
+            print(f"\n  修法: factory model register {r['gaps'][0]['model_id']} "
+                  f"--provider {r['gaps'][0]['provider_id']} --capabilities chat,code")
+        if r.get("orphan_count"):
+            any_issue = True
+            print(f"\n⚠ {r.get('orphan_count')} 个模型已登记但未出现在 providers.json.models "
+                  f"（有元数据，运行时不会被选中）:")
+            for o in r.get("orphans") or []:
+                print(f"    {o['provider_id']:<14} {o['model_id']}")
+            print("\n  修法: 把模型加入该 Provider 的 models（factory provider update <id> "
+                  "--models ...）；本命令不自动改")
+        if not any_issue:
+            print("  两边一致 ✓")
+        return
+    if sub == "verify":
+        rows = r.get("results") or [r.get("result") or {}]
+        for x in rows:
+            _m = "✔" if x.get("state") == "PASS" else ("✘" if x.get("state") == "FAIL" else "?")
+            print(f"{_m} {x.get('capability'):<13} {x.get('state'):<6} "
+                  f"http={x.get('http_status')} {x.get('duration_s')}s")
+            print(f"    {x.get('why')}")
+            print(f"    verification={x.get('verification_id')}  evidence={x.get('evidence_id')}")
+            print(f"    fingerprint={x.get('config_fingerprint')}  suite={x.get('suite_version')}")
+        return
+    if sub == "verifications":
+        rows = r.get("verifications") or []
+        if not rows:
+            print("（还没有模型能力验证记录）")
+            return
+        for v in rows:
+            d = v.get("detail") or {}
+            _st = "过期" if v.get("stale") else "有效"
+            print(f"  {v.get('verification_id')}  {str(v.get('status')):<11} "
+                  f"{d.get('capability',''):<13} {d.get('provider_id','')}/{d.get('model_id','')}"
+                  f"  [{_st}]  {v.get('created_at','')}")
+            if v.get("stale"):
+                for why in v.get("stale_reasons") or []:
+                    print(f"      过期原因: {why}")
+        print(f"{r.get('count')} 条")
+        return
+    if sub == "discover":
+        d = r.get("discovery") or {}
+        ok = d.get("status") == "ok"
+        print(f"{'✔' if ok else '✘'} 发现 {d.get('provider_id')}  "
+              f"status={d.get('status')}  {d.get('message')}")
+        print(f"   GET {d.get('url') or '(未发起)'}  http={d.get('http_status')}  "
+              f"{d.get('duration_s')}s  id={d.get('discovery_id')}")
+        if d.get("error_category"):
+            print(f"   错误分类: {d['error_category']}")
+        c = d.get("comparison")
+        if c:
+            print(f"\n  发现 {c['discovered_count']} · 声明 {c['declared_count']} · "
+                  f"登记 {c['registered_count']}   {'三方一致 ✓' if c['in_sync'] else '存在差异'}")
+            for label, key in (("Provider 提供但未声明", "discovered_not_declared"),
+                               ("已声明但 Provider 未返回", "declared_not_discovered"),
+                               ("已发现但无元数据", "discovered_not_registered"),
+                               ("已登记但 Provider 未返回", "registered_not_discovered")):
+                vals = c.get(key) or []
+                if vals:
+                    print(f"  ⚠ {label}: {', '.join(vals)}")
+            if d.get("duplicates"):
+                print(f"  ⚠ 重复 id: {', '.join(d['duplicates'])}")
+            print(f"\n  {c['note']}")
+            print("  （只读观察：未注册、未启用、未删除任何模型）")
+        return
+    if sub == "discovery":
+        if "latest" in r:
+            L = r["latest"]
+            print(f"{L.get('provider_id')}  当前观察: {L.get('status')}")
+            if L.get("discovered_ids"):
+                print(f"  {', '.join(L['discovered_ids'])}")
+            if L.get("observed_at"):
+                print(f"  观察时间: {L['observed_at']}  id={L.get('discovery_id')}")
+            if L.get("last_message"):
+                print(f"  最近失败: {L.get('error_category')} — {L.get('last_message')}")
+            print(f"  {L.get('note')}")
+            return
+        rows = r.get("discoveries") or []
+        if not rows:
+            print("（还没有发现记录）")
+            return
+        for x in rows:
+            mark = "✔" if x.get("status") == "ok" else "✘"
+            n = len(x.get("discovered_ids") or [])
+            print(f"  {x.get('discovery_id')}  {mark} {str(x.get('status')):<7} "
+                  f"{x.get('provider_id'):<14} http={str(x.get('http_status')):<4} "
+                  f"{n} 个模型  {x.get('observed_at')}")
+            if x.get("status") != "ok":
+                print(f"      {x.get('error_category')}: {x.get('message')}")
+            if x.get("comparison_missing"):
+                print("      （该记录早于对照持久化修复：当时的三方对照未保存）")
+        print(f"{r.get('count')} 条")
+        return
+    if sub == "capabilities":
+        print(f"{r.get('model_id')}  provider={r.get('provider_id')}")
+        print(f"  声称能力:   {', '.join(r.get('claimed') or []) or '-'}")
+        for k in ("claimed", "declared", "discovered", "verified"):
+            f = (r.get("layers") or {}).get(k) or {}
+            v = f.get("value")
+            v = ", ".join(v) if isinstance(v, list) else v
+            print(f"  {k:<11} {str(v):<10} {f.get('note') or ''}")
+        if r.get("warn"):
+            print(f"  ⚠ {r['warn']}")
+        return
+    if sub == "test":
+        ok = r.get("ok")
+        print(f"{'✔' if ok else '✘'} 模型测试 {r.get('model_id')} (provider={r.get('provider_id')})"
+              f"  stage={r.get('stage')}  category={r.get('category')}")
+        if not ok:
+            print(f"   原因: {r.get('reason')}")
+        # ★ 职责边界提示：test 是诊断，不落验证记录；要断言能力请用 verify
+        print("   （连通性诊断，未写验证记录；要固化能力结论请用 "
+              f"`factory model verify {r.get('model_id')} --provider {r.get('provider_id')}`）")
+        return
+    # 写操作（register/update/enable/disable/remove）
+    if r.get("ok"):
+        _m = r.get("model") or {}
+        _name = _m.get("model_id") or r.get("model_id")
+        print(f"✔ {r.get('action')}: {_name}"
+              + (f" (provider={_m.get('provider_id')})" if _m.get("provider_id") else ""))
+        if r.get("changed"):
+            print(f"  变更字段: {', '.join(r['changed'])}")
+        if r.get("released_refs"):
+            for x in r["released_refs"]:
+                print(f"  解除引用: {x}")
+        if r.get("forced"):
+            print("  （--force 已强制解除引用）")
+    else:
+        print(f"✘ {r.get('action')} 失败")
+
+
+def _print_manage_provider(sub: str, r: dict) -> None:
+    """Provider 生命周期命令输出。"""
+    if sub == "fallback":
+        chain = r.get("fallback_chain") or []
+        if r.get("ok"):
+            print(f"✔ fallback 链已更新: {', '.join(chain)}")
         else:
-            print("    分析产物    （还没有）")
-        _docs = r.get("repo_docs") or []
-        print(f"    仓库文档    {len(_docs)} 个" + (": " + " · ".join(_docs[:4]) if _docs else ""))
-        _vs = r.get("verify_scripts") or []
-        if _vs:
-            print(f"    自检脚本    {len(_vs)} 个（{_vs[0].split('/')[-1][:26]}… 等）")
-        print()
-        print("  ── 团队与能力 ──")
-        print(f"    agents      {len(r.get('agents') or [])}　skills {len(r.get('skills') or [])}"
-              f"　workflows {len(r.get('workflows') or [])}")
-        for a in r["agents"]:
-            print(f"    {a['id']:<20} role={a['role']:<15} skills={', '.join(a['skills']) or '-'}")
-        for s in r["skills"]:
-            print(f"    {s['id']:<20} category={s['category']:<12} "
-                  f"{', '.join(s['capabilities']) or '-'}")
-        for w in r["workflows"]:
-            steps = " → ".join(st["id"] for st in w["steps"])
-            print(f"    {w['id']:<20} {w['name'] or '-'}  [{steps}]")
+            print(f"fallback 链: {', '.join(chain) or '（空）'}")
+        if chain:
+            print(f"  默认 Provider（fallback_chain[0]）: {chain[0]}")
+        return
+    if sub == "remove":
+        if r.get("ok"):
+            print(f"✔ 已移除 Provider: {r.get('provider')}")
+            for x in r.get("released_refs") or []:
+                print(f"  解除引用: {x}")
+        else:
+            print(f"✘ 移除失败: {r.get('provider')}")
+        return
+    if r.get("ok"):
+        extra = ""
+        if sub == "update":
+            extra = f"（变更: {', '.join(r.get('changed') or [])}）"
+        elif sub in ("enable", "disable"):
+            extra = f"（enabled={r.get('enabled')}）"
+        print(f"✔ {r.get('action')}: {r.get('provider')}{extra}")
+    else:
+        print(f"✘ {r.get('action')} 失败")
 
 
 def _print_provider(sub: str, r: dict) -> None:
     """factory provider 输出: list 目录表 / show 定义详情 / test smoke 结果
     (Phase 8A, ADR-0022; --json 出口在 _print_output 前置处理)。"""
+    # ★ 2026-11-21: 生命周期命令走单独打印器
+    if sub in ("update", "enable", "disable", "remove", "fallback"):
+        _print_manage_provider(sub, r)
+        return
     if sub == "list":
         rows = [
             [p["id"], p["type"], ", ".join(p["capabilities"]) or "-",
@@ -6364,8 +8044,12 @@ def _print_exec(args: Any, r: dict) -> None:
             if r.get("event_seq") is not None:
                 print(f"  event_seq   {r['event_seq']}")
         elif sub == "apply":
-            ap = r["approval"]
-            print(f"✔ patch 已应用: {ap['id']} (diff {r['patch_lines']} 行)")
+            ap = r["approval"] or {}
+            # ★ 2026-11-21: apply() 返回的键是 approval_id（不是 id）⇒ 两种都认
+            _apid = ap.get("id") or ap.get("approval_id") or "?"
+            _when = ap.get("applied_at") or ""
+            print(f"✔ patch 已应用: {_apid} (diff {r['patch_lines']} 行)"
+                  + (f"  at {_when}" if _when else ""))
             if r.get("event_seq") is not None:
                 print(f"  event_seq   {r['event_seq']}")
         elif sub == "list":

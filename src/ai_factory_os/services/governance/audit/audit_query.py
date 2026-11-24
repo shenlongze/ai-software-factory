@@ -12,7 +12,8 @@ by_actor/by_decision/by_status/by_risk/by_time → 筛选 + 排序 + 分页 + To
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 from .audit_event import AuditEvent
 
@@ -24,20 +25,20 @@ class AuditQuery:
     每 by_* 返回 self (链式); apply() 执行 → list[AuditEvent]。
     """
 
-    def __init__(self, store: Any = None, events: Optional[Iterable[Any]] = None) -> None:
+    def __init__(self, store: Any = None, events: Iterable[Any] | None = None) -> None:
         self._store = store
-        self._source: Optional[list[AuditEvent]] = None
+        self._source: list[AuditEvent] | None = None
         if events is not None:
             self._source = [
                 e if isinstance(e, AuditEvent) else AuditEvent.from_dict(e)
                 for e in events
             ]
         self._filters: list[Any] = []
-        self._sort_key: Optional[str] = None
+        self._sort_key: str | None = None
         self._sort_desc: bool = False
         self._offset: int = 0
-        self._limit: Optional[int] = None
-        self._top_k: Optional[int] = None
+        self._limit: int | None = None
+        self._top_k: int | None = None
 
     # ------------------------------------------------------------ 数据源
 
@@ -54,45 +55,45 @@ class AuditQuery:
 
     # ------------------------------------------------------------ 10 筛选
 
-    def by_project(self, project_id: Any) -> "AuditQuery":
+    def by_project(self, project_id: Any) -> AuditQuery:
         """按项目筛选 (project_id 相等)。"""
         value = str(project_id or "")
         self._filters.append(lambda e: e.project_id == value)
         return self
 
-    def by_task(self, task_id: Any) -> "AuditQuery":
+    def by_task(self, task_id: Any) -> AuditQuery:
         """按任务筛选 (task_id 相等)。"""
         value = str(task_id or "")
         self._filters.append(lambda e: e.task_id == value)
         return self
 
-    def by_agent(self, agent_id: Any) -> "AuditQuery":
+    def by_agent(self, agent_id: Any) -> AuditQuery:
         """按 Agent 筛选 (agent_id 相等)。"""
         value = str(agent_id or "")
         self._filters.append(lambda e: e.agent_id == value)
         return self
 
-    def by_trace(self, trace_id: Any) -> "AuditQuery":
+    def by_trace(self, trace_id: Any) -> AuditQuery:
         """按 trace 筛选 (trace_id 相等 — 决策链重建的输入)。"""
         value = str(trace_id or "")
         self._filters.append(lambda e: e.trace_id == value)
         return self
 
-    def by_event_type(self, event_type: Any) -> "AuditQuery":
+    def by_event_type(self, event_type: Any) -> AuditQuery:
         """按事件类型筛选 (event_type 相等; 可传 tuple/list → 任一命中)。"""
         value = str(event_type or "")
         if value:
             self._filters.append(lambda e: e.event_type == value)
         return self
 
-    def by_event_types(self, event_types: Iterable[Any]) -> "AuditQuery":
+    def by_event_types(self, event_types: Iterable[Any]) -> AuditQuery:
         """按事件类型集合筛选 (任一命中 — why_debug/who_approved 组合查询)。"""
         values = {str(v) for v in (event_types or []) if str(v)}
         if values:
             self._filters.append(lambda e: e.event_type in values)
         return self
 
-    def by_actor(self, actor_type: Any, actor_id: Any = None) -> "AuditQuery":
+    def by_actor(self, actor_type: Any, actor_id: Any = None) -> AuditQuery:
         """按执行者筛选 (actor_type 相等; actor_id 可选 — 谁)。"""
         type_value = str(actor_type or "")
         id_value = str(actor_id or "") if actor_id is not None else None
@@ -102,7 +103,7 @@ class AuditQuery:
             self._filters.append(lambda e: e.actor_id == id_value)
         return self
 
-    def by_decision(self, decision: Any = None) -> "AuditQuery":
+    def by_decision(self, decision: Any = None) -> AuditQuery:
         """按决策筛选: decision 非空 (无参 — 含决策的事件);
         decision 给定 → 相等匹配 (决策审计)。"""
         if decision is None or str(decision) == "":
@@ -112,14 +113,14 @@ class AuditQuery:
             self._filters.append(lambda e: e.decision == value)
         return self
 
-    def by_status(self, status: Any) -> "AuditQuery":
+    def by_status(self, status: Any) -> AuditQuery:
         """按状态筛选 (status 相等 — 最终结果/生命周期状态)。"""
         value = str(status or "")
         if value:
             self._filters.append(lambda e: e.status == value)
         return self
 
-    def by_risk(self, risk: Any = None) -> "AuditQuery":
+    def by_risk(self, risk: Any = None) -> AuditQuery:
         """按风险筛选: risk 非空 (无参 — 有风险标记的事件); 给定 → 相等。"""
         if risk is None or str(risk) == "":
             self._filters.append(lambda e: bool(e.risk))
@@ -128,7 +129,7 @@ class AuditQuery:
             self._filters.append(lambda e: e.risk == value)
         return self
 
-    def by_time(self, start: Any = None, end: Any = None) -> "AuditQuery":
+    def by_time(self, start: Any = None, end: Any = None) -> AuditQuery:
         """按时间窗口筛选 (ISO 字符串比较 — 字典序 == 时间序)。"""
         start_value = str(start or "")
         end_value = str(end or "")
@@ -140,19 +141,19 @@ class AuditQuery:
 
     # ------------------------------------------------------------ 排序/分页/Top-K
 
-    def sort_by(self, key: str = "timestamp", desc: bool = False) -> "AuditQuery":
+    def sort_by(self, key: str = "timestamp", desc: bool = False) -> AuditQuery:
         """排序 (缺省 timestamp 升序; desc=True → 最新在前)。"""
         self._sort_key = str(key or "timestamp")
         self._sort_desc = bool(desc)
         return self
 
-    def paginate(self, offset: int = 0, limit: Optional[int] = None) -> "AuditQuery":
+    def paginate(self, offset: int = 0, limit: int | None = None) -> AuditQuery:
         """分页 (offset 跳过; limit 截断 — None → 不截断)。"""
         self._offset = max(0, int(offset or 0))
         self._limit = int(limit) if limit is not None else None
         return self
 
-    def top_k(self, k: int) -> "AuditQuery":
+    def top_k(self, k: int) -> AuditQuery:
         """Top-K (取前 k 条 — Context Budget 前置筛选)。"""
         self._top_k = max(0, int(k or 0))
         return self

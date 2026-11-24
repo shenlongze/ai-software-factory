@@ -43,16 +43,20 @@ agent_runtime.py / provider.py / execution_loop.py 主逻辑。
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import uuid
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ai_factory_os.services.execution.types import utcnow
 from ai_factory_os.plugins.tools.tool import Tool, ToolPermissionPolicy, ToolRegistry
+from ai_factory_os.services.execution.types import utcnow
+
+_LOG = logging.getLogger(__name__)
 
 
 def new_mcp_connection_id() -> str:
@@ -161,11 +165,15 @@ class StdioMCPClient:
         env: dict[str, str] | None = None,
         *,
         name: str = "stdio",
+        timeout: float = 60.0,
     ) -> None:
         self._command = command
         self._args = list(args or [])
         self._env = dict(env or {})
         self._name = name
+        #: ★ 2026-11-22（T2-B-03）: 单次 JSON-RPC 请求超时秒数。
+        #:   原实现 `readline()` 无限阻塞 ⇒ server 卡住时调用方永久挂死 ✗
+        self._timeout = float(timeout)
         self._proc: subprocess.Popen[str] | None = None
         self._request_id = 0
         self._connected = False
@@ -175,6 +183,13 @@ class StdioMCPClient:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    def is_alive(self) -> bool:
+        """★ 2026-11-22（T2-B-03）: 子进程是否仍存活。
+
+        原来无此检查 ⇒ 进程已退出仍 `connected=True`，健康状态会被伪装成 OK ✗
+        """
+        return self._proc is not None and self._proc.poll() is None
 
     def connect(self) -> None:
         """建立连接 (幂等): 拉起子进程 + initialize + initialized 通知。"""
@@ -205,19 +220,44 @@ class StdioMCPClient:
         self._connected = True
 
     def disconnect(self) -> None:
-        """断开连接 (幂等 — 终止子进程)。"""
-        if self._proc is not None:
-            try:
-                self._proc.terminate()
-            except Exception:  # noqa: BLE001
-                pass
-            self._proc = None
+        """断开连接 (幂等 — 终止并**回收**子进程)。
+
+        ★ 2026-11-22（T2-B-03）: 原来只 `terminate()` 不 `wait()` ⇒ 僵尸进程 ✗
+          现在还处理"进程已退出"（终止抛 ProcessLookupError 不应冒泡）。
+        """
+        proc = self._proc
+        self._proc = None
         self._connected = False
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001 — 清理期异常不应冒泡
+            _LOG.debug("mcp disconnect: 终止子进程时异常", exc_info=True)
+        finally:
+            for stream in (proc.stdin, proc.stdout):
+                try:
+                    if stream is not None:
+                        stream.close()
+                except Exception:  # noqa: BLE001
+                    _LOG.debug("mcp disconnect: 关闭流时异常", exc_info=True)
 
     # ------------------------------------------------------------ JSON-RPC
 
     def _request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        """发送请求并等待同 id 响应 (协议错误 → MCPConnectionError)。"""
+        """发送请求并等待同 id 响应 (协议错误 → MCPConnectionError)。
+
+        ★ 2026-11-22（T2-B-03）: 加**读超时**。
+          原实现 `readline()` 无限阻塞 ⇒ server 不响应时调用方永久挂死 ✗
+          实现方式：select 轮询 stdout fd，超时抛 MCPConnectionError 并断开，
+          保证调用方能拿到明确错误而不是卡死。
+        """
         if self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
             raise MCPConnectionError("mcp client not connected")
         self._request_id += 1
@@ -231,7 +271,25 @@ class StdioMCPClient:
             self._proc.stdin.flush()
         except OSError as exc:
             raise MCPConnectionError(f"mcp write failed: {exc}") from exc
+
+        import select
+        import time as _time
+
+        deadline = _time.monotonic() + self._timeout
+        fd = self._proc.stdout.fileno()
         while True:
+            remaining = deadline - _time.monotonic()
+            if remaining <= 0:
+                raise MCPConnectionError(
+                    f"mcp {method} timed out after {self._timeout:g}s")
+            ready, _, _ = select.select([fd], [], [], min(remaining, 1.0))
+            if not ready:
+                # 超时窗口内没数据：检查进程是否已经死了（死了要立即报，不等超时）
+                if not self.is_alive():
+                    raise MCPConnectionError(
+                        f"mcp server exited while waiting for {method} "
+                        f"(returncode={self._proc.poll() if self._proc else '?'})")
+                continue
             line = self._proc.stdout.readline()
             if not line:
                 raise MCPConnectionError("mcp server closed stdout (stdin EOF)")

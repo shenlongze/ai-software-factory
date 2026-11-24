@@ -16,12 +16,12 @@ get_chain(trace_id) -> dict — 从 trace_id + correlation_id + parent_event_id
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from .audit_event import AuditEvent
 
 
-def _to_event(item: Any) -> Optional[AuditEvent]:
+def _to_event(item: Any) -> AuditEvent | None:
     """输入归一化 (AuditEvent / dict → AuditEvent; 其余 → None)。"""
     if isinstance(item, AuditEvent):
         return item
@@ -81,7 +81,7 @@ class AuditDecisionChain:
             }
 
         # root: 无 parent_event_id 的链内首事件 (缺省 → 时间首事件)
-        root: Optional[AuditEvent] = None
+        root: AuditEvent | None = None
         for event in events:
             if not event.parent_event_id:
                 root = event

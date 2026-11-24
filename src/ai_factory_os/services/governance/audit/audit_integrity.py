@@ -13,12 +13,13 @@ event_hash + previous_event_hash → tamper-evident 审计链:
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 from .audit_event import AuditEvent
 
 
-def _as_event(item: Any) -> Optional[AuditEvent]:
+def _as_event(item: Any) -> AuditEvent | None:
     """输入归一化: AuditEvent 原样; dict → from_dict; 其余 → None。"""
     if isinstance(item, AuditEvent):
         return item

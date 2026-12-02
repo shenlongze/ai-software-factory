@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import re
 
+from ai_factory_os.contracts.governance import GateState
+
 #: 高风险信号（爆炸半径大）
 HIGH_RISK_PATTERNS: tuple[str, ...] = (
     r"^--- a/.*(?:delete|删除)",
@@ -39,10 +41,11 @@ CRITICAL_PATTERNS: tuple[str, ...] = (
 )
 
 
-#: CLI 动词 → 语义终态
+#: CLI 动词 → 语义终态（持久化值始终使用 GateState 的小写规范值）
 _DECISION_MAP: dict[str, str] = {
-    "approve": "approved", "approved": "approved",
-    "reject": "rejected", "rejected": "rejected", "deny": "rejected",
+    "approve": GateState.APPROVED.value, "approved": GateState.APPROVED.value,
+    "reject": GateState.REJECTED.value, "rejected": GateState.REJECTED.value,
+    "deny": GateState.REJECTED.value,
 }
 
 
@@ -54,13 +57,13 @@ def classify_risk(patch_text: str, *, changed_files: int = 1) -> tuple[str, list
     low    → 单文件常规修改            → developer
     """
     text = str(patch_text or "")
-    if any(re.search(pat, text, re.M) for pat in HIGH_RISK_PATTERNS):
+    if any(re.search(pat, text, re.MULTILINE) for pat in HIGH_RISK_PATTERNS):
         return "high", ["tech_lead", "compliance"]
     # ★ 敏感路径: 密钥/生产配置/CI/权限 → 直接 high（不看爆炸半径 ✗）
-    if any(re.search(pat, text, re.M | re.I) for pat in CRITICAL_PATTERNS):
+    if any(re.search(pat, text, re.MULTILINE | re.IGNORECASE) for pat in CRITICAL_PATTERNS):
         return "high", ["tech_lead", "compliance"]
     # ★ 敏感路径: 其它受关注区域 → 至少 medium（但"小改"不再等于 low ✗）
-    if any(re.search(pat, text, re.M | re.I) for pat in SENSITIVE_PATTERNS):
+    if any(re.search(pat, text, re.MULTILINE | re.IGNORECASE) for pat in SENSITIVE_PATTERNS):
         return "medium", ["tech_lead"]
     if changed_files >= 3:
         return "medium", ["tech_lead"]
@@ -71,4 +74,4 @@ def classify_risk(patch_text: str, *, changed_files: int = 1) -> tuple[str, list
 
 def normalize_decision(decision: str) -> str | None:
     """CLI 动词 → 终态；非法返回 None。"""
-    return _DECISION_MAP.get(str(decision).lower())
+    return _DECISION_MAP.get(str(decision).strip().lower())

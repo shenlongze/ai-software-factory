@@ -68,12 +68,20 @@ def complete_text(prompt: str, *, system: str = "", timeout: int = 120) -> str |
         LAST_REASON = "LLM 控制面不可用（providers.json 缺失/损坏）"
         return None
     try:
-        pid = plane.selected_provider_id()
-        if pid is None:
-            LAST_REASON = ("没有可用的 provider —— 降级链为空（查 providers.json 的 api_key_ref "
+        from ai_factory_os.infrastructure.llm.providers.router import LLMRouter
+
+        # ★ 2026-11-22（R-01）: 走统一路由决策，不再自己拿 selected_provider_id + models[0]
+        _decision = LLMRouter(control_plane=plane).route()
+        if _decision is None:
+            LAST_REASON = ("没有可路由的 provider —— 降级链为空（查 providers.json 的 api_key_ref "
                            "对应的环境变量, 或 ~/.factory/.env 是否已配）")
             return None
-        cfg = plane.resolve_runtime_config(pid) or {}
+        pid = _decision.provider_id
+        cfg = plane.resolve_runtime_config(pid, model_id=_decision.model_id) or {}
+        if not cfg:
+            LAST_REASON = (f"路由决策 provider={pid!r} model={_decision.model_id!r} "
+                           f"无法装配（model 可能不在该 Provider 的 models 里）")
+            return None
         from ai_factory_os.infrastructure.llm.gateway import complete
 
         messages: list[dict[str, Any]] = []

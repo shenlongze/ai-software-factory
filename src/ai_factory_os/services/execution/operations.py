@@ -108,7 +108,7 @@ class LocationSpec(BaseModel):
         raise ValueError(f"line_range 须为 [start, end] 两元素列表, 收到: {v!r}")
 
     @model_validator(mode="after")
-    def _require_anchor(self) -> "LocationSpec":
+    def _require_anchor(self) -> LocationSpec:
         if not self.symbol and self.line_range is None:
             raise ValueError("location 须提供 symbol 或 line_range 之一")
         if self.line_range is not None:
@@ -172,7 +172,7 @@ class StructuredCodeOperation(BaseModel):
         raise ValueError(f"location 非法: {v!r}")
 
     @model_validator(mode="after")
-    def _require_change(self) -> "StructuredCodeOperation":
+    def _require_change(self) -> StructuredCodeOperation:
         if self.operation in (
             OperationType.CREATE_FILE,
             OperationType.MODIFY_FILE,

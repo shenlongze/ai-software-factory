@@ -32,9 +32,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ai_factory_os.contracts.llm.provider import ProviderRequest
 from ai_factory_os.services.execution.validation import Validation
@@ -85,7 +86,7 @@ class BugReport:
         return data
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "BugReport":
+    def from_dict(cls, raw: dict[str, Any]) -> BugReport:
         """宽容解析 (LLM 输出): 缺核心字段 → TesterError 响亮 (不伪造缺陷);
         severity 缺省 medium; 未知字段忽略。"""
         missing = [

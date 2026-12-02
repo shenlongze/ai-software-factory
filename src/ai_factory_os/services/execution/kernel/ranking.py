@@ -37,8 +37,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .budget import (  # T4.3: 通用 Context Budget 模型 (声明式; 本模块单向依赖, 无环)
     BUDGET_POLICIES,
-    BudgetPolicy,
     DEFAULT_DEGRADATION_STEPS,
+    BudgetPolicy,
     apply_budget_recommendation,
     build_budget_trace,
     get_budget_policy,
@@ -52,11 +52,11 @@ from .experience_ctx import (  # T4.4: Context Experience (单向依赖, 无环)
     symbol_miss_files_from_experience,
 )
 from .progressive import (  # T4.2: 渐进加载引擎 (本模块单向依赖, 无环)
+    STAGE_1_BUDGET_CHARS,
+    STAGE_2_BUDGET_CHARS,
     LoadedItem,
     ProgressiveLoader,
     ProgressiveResult,
-    STAGE_1_BUDGET_CHARS,
-    STAGE_2_BUDGET_CHARS,
     StageLoadResult,
     StageSpec,
 )
@@ -1044,7 +1044,7 @@ def _file_chars(root: Path, rel: str) -> int:
         if not path.is_file():
             return 0
         return len(path.read_text(encoding="utf-8", errors="replace"))
-    except OSError:  # noqa: BLE001 — 失败安全
+    except OSError:
         return 0
 
 

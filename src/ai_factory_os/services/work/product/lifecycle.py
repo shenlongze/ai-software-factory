@@ -41,6 +41,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from .service import ProductError, ProductNotFoundError, ProductService
+from .store import ProductStore
 from .types import (
     Artifact,
     DecisionArtifact,
@@ -51,8 +53,6 @@ from .types import (
     StageKind,
     _now,
 )
-from .service import ProductError, ProductNotFoundError, ProductService
-from .store import ProductStore
 
 # ------------------------------------------------------------------ 阶段/模板定义
 

@@ -34,11 +34,12 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
+
 from . import events as org_events
 from .lifecycle import DuplicateError, NotFoundError
 from .management import HistoryEntry
-from .types import _OrgModel, _norm_list, new_id, utcnow
 from .store import _SectionStore
+from .types import _norm_list, _OrgModel, new_id, utcnow
 
 
 def _record_fail_safe(logger: Any, type_: str, **kwargs: Any) -> None:
@@ -90,7 +91,7 @@ class ProjectState(str, Enum):
     ARCHIVED = "archived"       # 终态 (新旧共用)
 
     @classmethod
-    def parse(cls, value: Any) -> "ProjectState":
+    def parse(cls, value: Any) -> ProjectState:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, cls):
             return value
@@ -137,7 +138,7 @@ class ArtifactType(str, Enum):
     BASELINE = "baseline"                  # S9-004: 基线验证 (build/test 结果)
 
     @classmethod
-    def parse(cls, value: Any) -> "ArtifactType":
+    def parse(cls, value: Any) -> ArtifactType:
         if isinstance(value, cls):
             return value
         try:
@@ -164,7 +165,7 @@ class ArtifactStatus(str, Enum):
     INVALID = "invalid"
 
     @classmethod
-    def parse(cls, value: Any) -> "ArtifactStatus":
+    def parse(cls, value: Any) -> ArtifactStatus:
         if isinstance(value, cls):
             return value
         try:
@@ -192,7 +193,7 @@ class StageStatus(str, Enum):
     FAILED = "failed"
 
     @classmethod
-    def parse(cls, value: Any) -> "StageStatus":
+    def parse(cls, value: Any) -> StageStatus:
         if isinstance(value, cls):
             return value
         try:

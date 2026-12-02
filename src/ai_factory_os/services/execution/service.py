@@ -9,17 +9,18 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
+
+from workflows.engine import WorkflowEngine
 
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.services.execution.runtime.adapter import RuntimeAdapter
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult
 from ai_factory_os.services.execution.runtime.registry import RuntimeRegistry
 from ai_factory_os.services.execution.runtime.store import RuntimeStore
-from workflows.engine import WorkflowEngine
+from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult
 
 from .dispatcher import ExecutionDispatcher
-from .runner import ExecutionRunOutcome, ExecutionRunner
+from .runner import ExecutionRunner, ExecutionRunOutcome
 
 
 class ExecutionService:

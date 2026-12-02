@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +54,7 @@ _lock = threading.RLock()
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _project_dir(root: Path | str, project_id: str) -> Path:
@@ -279,7 +279,7 @@ def scan_project(root: Path | str, project_id: str) -> dict[str, Any]:
                     continue
                 if f.suffix.lower() in {".md", ".json"} and str(f.name) not in referenced:
                     drift.append(f.name)
-        except OSError:  # noqa: BLE001
+        except OSError:
             pass
     return {
         "project_id": project_id,
@@ -336,10 +336,10 @@ __all__ = [
     "ARTIFACT_SCHEMA",
     "CONTRACT_SCHEMA_VERSION",
     "MANIFEST_FILE",
-    "read_manifest",
-    "set_artifact",
     "get_artifact_version",
+    "read_manifest",
     "scan_project",
-    "validate_project",
+    "set_artifact",
     "validate_all",
+    "validate_project",
 ]

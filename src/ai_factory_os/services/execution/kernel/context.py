@@ -501,7 +501,7 @@ def git_history(
                 line = line.strip()
                 if line and line not in entries:
                     entries.append(f"{rel}: {line}")
-    except (OSError, subprocess.SubprocessError):  # noqa: BLE001 — 失败安全
+    except (OSError, subprocess.SubprocessError):
         return []
     return entries[:max_entries]
 
@@ -555,7 +555,7 @@ def _read_file_text(root: Path, rel: str) -> list[str]:
         if not path.is_file():
             return []
         return path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:  # noqa: BLE001 — 失败安全
+    except OSError:
         return []
 
 

@@ -31,6 +31,7 @@ from .linker import (
     task_id_from_branch,
     task_id_from_message,
 )
+from .service import ChangeService, ChangeStore
 from .types import (
     CHANGE_STATUSES,
     ChangeAnalysis,
@@ -39,7 +40,6 @@ from .types import (
     ExecutionGitSnapshot,
     GitBranchContext,
 )
-from .service import ChangeService, ChangeStore
 
 __all__ = [
     # models

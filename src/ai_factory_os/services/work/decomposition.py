@@ -35,15 +35,24 @@ import os
 import re
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "decompose_from_design", "load_tree", "list_trees", "confirm_tree",
-    "tree_summary", "tree_leaves", "topological_order",
-    "parallel_groups", "file_conflicts", "claim_leaf", "release_leaf", "CLAIMABLE",
+    "CLAIMABLE",
     "DECOMPOSE_LIMITS",
+    "claim_leaf",
+    "confirm_tree",
+    "decompose_from_design",
+    "file_conflicts",
+    "list_trees",
+    "load_tree",
+    "parallel_groups",
+    "release_leaf",
+    "topological_order",
+    "tree_leaves",
+    "tree_summary",
 ]
 
 _lock = threading.RLock()
@@ -69,7 +78,7 @@ _CLAIM_LOCK = threading.Lock()
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _tree_file(root: Path | str, plan_id: str, project_id: str = "") -> Path:
@@ -199,7 +208,7 @@ def _role_hint(module: str, text: str) -> str:
 
 #: 文件扩展名白名单 —— ★ 按长度倒序拼进正则（防 .js 抢先匹配 .json）
 _FILE_EXTS = ("json", "yaml", "yml", "toml", "tsx", "sql", "jsx", "go", "py", "ts", "js", "rs", "java", "kt", "md")
-_FILE_RE = re.compile(r"[\w./-]+\.(?:" + "|".join(sorted(_FILE_EXTS, key=len, reverse=True)) + r")\b", re.I)
+_FILE_RE = re.compile(r"[\w./-]+\.(?:" + "|".join(sorted(_FILE_EXTS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
 
 
 def _files_for(module: str, text: str, stack: str = "") -> list[str]:
@@ -299,19 +308,80 @@ def prd_text(root: Path | str, design_metadata: dict[str, Any]) -> str:
     return ""
 
 
-def traced_ok(traces: str, prd: str) -> bool:
+def traced_ok(traces: str, prd: str, design_text: str = "") -> bool:
     """出处是否**可核对**: 归一化后整体出现在 PRD 里, 或它的某个 ≥8 字片段出现在 PRD 里。
 
     prd 为空 ⇒ 无法核对 ⇒ 视为 True（不因为"取不到原文"误杀; 但调用方会记一条提示）。
+
+    ★ 2026-11-21 修（B1 收尾 · 实测 8 种子被误杀 7 个）:
+      架构模型实际写的 `traces_to` 大量是**架构自身章节引用**
+      （如 `api_design endpoints[0]` / `wireframe actions(delete)` /
+        `component_definition[0]` / `technical_stack`），
+      而本函数原来只拿它去 **PRD 原文**里找 ⇒ 全部对不上 ⇒ 7/8 任务被判"编的"
+      踢出树（实测：8 个种子 → 树里只剩 1 个叶，`excluded_no_trace=7`）。
+      ⇒ 现在多认一类合法出处：**能在 design 元数据里找到对应章节/条目**。
+        判据不放松成"随便写都行"—— 仍然要求可定位：
+          ① PRD 命中（原语义，不变）
+          ② traces_to 的某个 ≥8 字段落 出现在 design_text 里
+          ③ traces_to 里点名的节名是 design 真实存在的键
+             （如 `api_design`、`wireframe`、`component_definition`）
+      两者都没有 ⇒ 仍判 False（架构真编的照样挡在外面）。
     """
     tn = _norm(traces)
     if not tn:
         return False
     if not prd:
         return True
-    if tn in prd:
+    # ★ 2026-11-21 修（原缺陷）: 两侧都必须归一化 —— 原来拿**归一化的 tn**
+    #   去比**带标点的原文 prd** ⇒ 只要出处里有顿号/冒号就永远匹配不上（实测暴露）。
+    _pn = _norm(prd)
+    if tn in _pn:
         return True
-    return any(seg in prd for seg in _segments(str(traces)))
+    if any(_norm(seg) in _pn for seg in _segments(str(traces))):
+        return True
+    # ── ② 架构自身章节引用（合法溯源，见 docstring）──
+    # ★ 判据必须**可定位到真实键**，不能"只要撞上某个英文词就放行"
+    #   （实测反例：`完全不存在的章节 xyz-unknown-section` 曾因撞词被误判为可溯源）
+    dn = _norm(design_text)
+    if not dn:
+        return False
+    if any(_norm(seg) in dn for seg in _segments(str(traces))):
+        return True
+    import re as _re
+
+    # 把 traces_to 里点名的标识逐个查：必须在 design 里**作为章节键或条目键**出现
+    keys = _design_keys(design_text)
+    for word in _re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", str(traces or "")):
+        if word in keys:
+            return True
+    return False
+
+
+def _design_keys(design_text: str) -> set[str]:
+    """design 元数据里**真实存在**的顶层/次层键名集合（用于出处核对）。
+
+    只取 JSON 的 key，不取 value 里的散词 —— 这样 `api_design` / `wireframe` /
+    `component_definition` 这类真章节能命中，而编造的串名对不上。
+    """
+    try:
+        data = json.loads(design_text) if design_text else {}
+    except (TypeError, ValueError):
+        return set()
+    out: set[str] = set()
+
+    def _walk(node: object, depth: int = 0) -> None:
+        if depth > 2:
+            return
+        if isinstance(node, dict):
+            for k, v in node.items():
+                out.add(str(k))
+                _walk(v, depth + 1)
+        elif isinstance(node, list):
+            for v in node[:20]:
+                _walk(v, depth + 1)
+
+    _walk(data)
+    return out
 
 
 def decompose_from_design(
@@ -461,15 +531,27 @@ def decompose_from_design(
     #   兼容旧设计: 若**一条都没有出处** ⇒ 视为旧格式, 不过滤（但记一条提示, 不静默）。
     _seeds = [s for s in seeds if isinstance(s, dict)]
     _prd = prd_text(root, design_metadata)
-    _ok = [s for s in _seeds if traced_ok(str(s.get("traces_to") or ""), _prd)]
+    # ★ 2026-11-21: 合法出处也可以是**架构自身章节引用** ⇒ 把 design 全文纳入核对
+    #   （实测 8 个种子 7 个写的是 `api_design endpoints[0]` 这类内部引用，
+    #    只对 PRD 核对 ⇒ 7 个全被踢出树，树里只剩 1 叶）
+    # ★ 关键: 核对基准**必须剔除 task_breakdown 自身** —— 否则种子里的文字
+    #   （模块名/任务名）会把「编造的出处」自证为真（实测守卫抓到：
+    #   编的出处 "微信小程序登录与角色区分" 因 task_breakdown 里有"微信 code2session"而放行）。
+    try:
+        _design_for_trace = {k: v for k, v in dict(design_metadata).items()
+                             if k != "task_breakdown"}
+        _design_text = json.dumps(_design_for_trace, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 — 序列化不了 ⇒ 退回只对 PRD 核对（原行为）
+        _design_text = ""
+    _ok = [s for s in _seeds if traced_ok(str(s.get("traces_to") or ""), _prd, _design_text)]
     _excluded: list[dict[str, Any]] = []
     if _ok:
         # ★ 出处必须**可核对**（在需求/PRD 原文里查得到）—— 只写字段不核对 = 装饰（实测模型会编出处 ✗）
         _excluded = [dict(s, _why=("无出处" if not str(s.get("traces_to") or "").strip()
                                    else "出处对不回需求原文（编的）")) for s in _seeds
-                     if not traced_ok(str(s.get("traces_to") or ""), _prd)]
+                     if not traced_ok(str(s.get("traces_to") or ""), _prd, _design_text)]
         seeds = [s for s in seeds if not isinstance(s, dict)
-                 or traced_ok(str(s.get("traces_to") or ""), _prd)]
+                 or traced_ok(str(s.get("traces_to") or ""), _prd, _design_text)]
 
     by_module: dict[str, list[dict[str, Any]]] = {}
     order: list[str] = []

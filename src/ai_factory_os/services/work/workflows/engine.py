@@ -27,19 +27,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from ai_factory_os.plugins.agents.registry import AgentRegistry
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.types import Event, EventType
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest
+from ai_factory_os.plugins.agents.registry import AgentRegistry
 from ai_factory_os.services.execution.runtime.store import RuntimeStore
-from ai_factory_os.services.work.types import Task
+from ai_factory_os.services.execution.runtime.types import ExecutionRequest
 from ai_factory_os.services.work.store import TaskStore
+from ai_factory_os.services.work.types import Task
 
-from .types import StepState, StepStatus, Workflow, WorkflowRun, WorkflowStatus
 from .store import WorkflowStore
+from .types import StepState, StepStatus, Workflow, WorkflowRun, WorkflowStatus
 
 # 运行实例状态转换表
 _RUN_TRANSITIONS: dict[WorkflowStatus, set[WorkflowStatus]] = {
@@ -300,7 +300,7 @@ class WorkflowEngine:
             )
         self._step_transition(step_state, StepStatus.RUNNING)
         run.current_step = step_id
-        run.updated_at = datetime.now(timezone.utc)
+        run.updated_at = datetime.now(UTC)
         self._store.save_run(run)
         step_name = self._step_name(run, step_id)
         ev = self._emit(
@@ -337,7 +337,7 @@ class WorkflowEngine:
         self._step_transition(step_state, StepStatus.COMPLETED if step_ok else StepStatus.FAILED)
         step_state.result = result
         step_state.evidence = evidence
-        run.updated_at = datetime.now(timezone.utc)
+        run.updated_at = datetime.now(UTC)
 
         step_name = self._step_name(run, step_id)
         step_ev = self._emit(
@@ -480,7 +480,7 @@ class WorkflowEngine:
                 st.result = "failed"
         self._transition(run, WorkflowStatus.FAILED)
         run.error = error
-        run.updated_at = datetime.now(timezone.utc)
+        run.updated_at = datetime.now(UTC)
         self._store.save_run(run)
         ev = self._emit(
             EventType.WORKFLOW_FAILED, task_id=task_id, stage="failed",

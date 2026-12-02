@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import UTC
 from pathlib import Path
 
 from .types import GitChange, GitCommit, GitContext
+
 
 # git 输出稳定性: 强制 C locale (Phase 6D 修复, ADR-0019 决策 5) — 系统 locale
 # (如 zh_CN.UTF-8) 会让 git 错误信息中文化 ("致命错误：不是 Git 仓库"), 破坏
@@ -93,8 +95,7 @@ class GitClient:
             line = line.strip()
             if line:
                 for prefix in ("fatal: ", "error: ", "warning: "):
-                    if line.startswith(prefix):
-                        line = line[len(prefix):]
+                    line = line.removeprefix(prefix)
                 return line
         return fallback
 
@@ -268,12 +269,12 @@ class GitClient:
 
 def _parse_iso(value: str):
     """git %aI 输出 → UTC datetime; 解析失败 → 当前 UTC (失败安全兜底)。"""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     try:
         dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
     except ValueError:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)

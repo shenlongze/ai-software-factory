@@ -23,7 +23,7 @@ import json
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 #: 24h 长跑阈值 (秒) — 与 eval_suite.LONGRUN_24H_S 同源口径
@@ -31,7 +31,7 @@ LONGRUN_24H_S = 24 * 60 * 60
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def run_longrun(

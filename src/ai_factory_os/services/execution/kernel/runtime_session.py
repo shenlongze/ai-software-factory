@@ -242,7 +242,7 @@ class RuntimeSession(_SessionModel):
 
     # ------------------------------------------------------------------ 状态机
 
-    def start(self) -> "RuntimeSession":
+    def start(self) -> RuntimeSession:
         """PENDING → RUNNING (started_at 记录)。非法 → RuntimeSessionError。"""
         if self.status != RuntimeSessionStatus.PENDING:
             raise RuntimeSessionError(
@@ -256,7 +256,7 @@ class RuntimeSession(_SessionModel):
             }
         )
 
-    def complete(self, success: bool) -> "RuntimeSession":
+    def complete(self, success: bool) -> RuntimeSession:
         """RUNNING → SUCCESS|FAILED (finished_at 记录)。非法 → RuntimeSessionError。"""
         if self.status != RuntimeSessionStatus.RUNNING:
             raise RuntimeSessionError(
@@ -274,7 +274,7 @@ class RuntimeSession(_SessionModel):
             }
         )
 
-    def cancel(self) -> "RuntimeSession":
+    def cancel(self) -> RuntimeSession:
         """RUNNING → CANCELLED (finished_at 记录)。非法 → RuntimeSessionError。"""
         if self.status != RuntimeSessionStatus.RUNNING:
             raise RuntimeSessionError(
@@ -294,7 +294,7 @@ class RuntimeSession(_SessionModel):
         message: str = "",
         *,
         data: dict[str, Any] | None = None,
-    ) -> tuple["RuntimeSession", RuntimeEvent]:
+    ) -> tuple[RuntimeSession, RuntimeEvent]:
         """追加事件 (仅 RUNNING 允许; 终态/未开始 → RuntimeSessionError)。
 
         返回 (新 session, 新事件) — 调用方经 store.save(新 session) 落库。
@@ -326,7 +326,7 @@ class RuntimeSession(_SessionModel):
         output: dict[str, Any] | None = None,
         *,
         status: AgentStepStatus = AgentStepStatus.SUCCEEDED,
-    ) -> tuple["RuntimeSession", AgentStep]:
+    ) -> tuple[RuntimeSession, AgentStep]:
         """追加执行步骤 (仅 RUNNING 允许; 终态/未开始 → RuntimeSessionError)。
 
         step_number 从 1 递增 (len(steps)+1); input/output 缺省空 dict (无

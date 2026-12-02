@@ -29,26 +29,28 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-from ai_factory_os.services.work.change.service import ChangeService
+from workflows.engine import WorkflowEngine
+from workflows.store import WorkflowStore
+from workflows.types import StepStatus, WorkflowRun, WorkflowStatus
+
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.types import Event
 from ai_factory_os.services.execution.runtime.registry import RuntimeRegistry
-from ai_factory_os.services.work.types import Task
+from ai_factory_os.services.work.change.service import ChangeService
 from ai_factory_os.services.work.store import TaskStore
-from workflows.engine import WorkflowEngine
-from workflows.types import StepStatus, WorkflowRun, WorkflowStatus
-from workflows.store import WorkflowStore
+from ai_factory_os.services.work.types import Task
 
 from .events import (
     record_change_trigger_evaluated,
     record_change_workflow_completed,
     record_change_workflow_started,
 )
-from .types import ChangeEvaluation, ChangeTrigger
 from .rules import RuleContext, evaluate_rules, overall_status
 from .triggers import ChangeTriggerRegistry
+from .types import ChangeEvaluation, ChangeTrigger
 
 # executor 契约: task_id → 终态判定结果 (OrchestrationOutcome 兼容鸭子类型:
 # 需 .status (WorkflowStatus) 或 .ok 布尔; 复用 orchestration/pipeline.py)。

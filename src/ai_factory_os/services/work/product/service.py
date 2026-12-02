@@ -59,6 +59,7 @@ from .events import (
     record_idea_created,
     record_workflow_started,
 )
+from .store import ProductStore
 from .types import (
     ApprovalDecision,
     ApprovalGate,
@@ -72,7 +73,6 @@ from .types import (
     WorkflowStatus,
     _now,
 )
-from .store import ProductStore
 
 #: 产品工作流默认阶段链 (9d 编排前的骨架声明; start_workflow 可覆盖)
 DEFAULT_STAGES: list[str] = ["research", "prd", "ui", "architecture", "tasks"]

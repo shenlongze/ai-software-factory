@@ -46,8 +46,10 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field as dc_field
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from dataclasses import field as dc_field
+from typing import Any
 
 from ai_factory_os.infrastructure.llm.provider import ProviderRequest
 
@@ -111,7 +113,7 @@ class ReleaseArtifact:
         return {f: getattr(self, f) for f in RELEASE_FIELDS}
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "ReleaseArtifact":
+    def from_dict(cls, raw: dict[str, Any]) -> ReleaseArtifact:
         """宽容解析 (LLM 输出): 缺核心字段/空节 → ReleaseError 响亮
         (不伪造发布产物); 未知字段忽略; 结构经本地校验 (同 CONTRACTS 规则)。"""
         if not isinstance(raw, dict):
@@ -391,12 +393,12 @@ class ReleaseAgent:
     def test(self) -> dict[str, Any]:
         return self._test
 
-    def set_code(self, code: dict[str, Any]) -> "ReleaseAgent":
+    def set_code(self, code: dict[str, Any]) -> ReleaseAgent:
         """绑定/替换 Code Artifact (空输入 → ReleaseError — 强校验)。"""
         self._code = _require_code_input("code", code)
         return self
 
-    def set_test(self, test: dict[str, Any]) -> "ReleaseAgent":
+    def set_test(self, test: dict[str, Any]) -> ReleaseAgent:
         """绑定/替换 Test Artifact (空输入/未 VALIDATED → ReleaseError)。"""
         self._test = _require_test_input("test", test)
         return self

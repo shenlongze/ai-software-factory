@@ -72,7 +72,7 @@ class PooledCredential:
         }
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "PooledCredential":
+    def from_dict(cls, payload: dict[str, Any]) -> PooledCredential:
         return cls(
             env_var=str(payload.get("env_var", "")),
             label=str(payload.get("label", "")),
@@ -242,7 +242,7 @@ class CredentialPool:
 
     @classmethod
     def load(cls, provider_id: str, store_path: Path | None = None,
-             *, strategy: str = STRATEGY_FILL_FIRST) -> "CredentialPool":
+             *, strategy: str = STRATEGY_FILL_FIRST) -> CredentialPool:
         """从磁盘装载；不存在/损坏 → 空池（失败安全，不抛）。"""
         entries: list[PooledCredential] = []
         eff_strategy = strategy

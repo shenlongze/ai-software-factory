@@ -13,7 +13,8 @@
 失败安全 (三原则, 注册永不因分析/基线失败而失败):
 1. exec 未安装 (Removal Isolation) → 分析/基线/快照记录 unavailable 原因,
    Project 仍注册成功;
-2. build/test 命令缺失 → baseline 记录 status "unavailable" (不崩溃);
+2. build/test 命令缺失 → baseline 区分 not_required / not_configured /
+   missing_config / unrecognized (不崩溃, 也不伪装成 passed);
 3. 分析/基线异常 → 记录 errors + unavailable 载荷, 生命周期不受阻。
 
 记录载荷与 factory-org CONTRACTS 同源 (project_analysis/baseline 契约 —
@@ -35,9 +36,9 @@ from pydantic import Field, field_validator
 
 from . import events as org_events
 from .artifact import ArtifactType, validate_artifact
-from .types import _OrgModel, _norm_list, new_id, utcnow
 from .projects import Project, ProjectLifecycle, ProjectStore
 from .store import _SectionStore
+from .types import _norm_list, _OrgModel, new_id, utcnow
 
 
 class ProjectAnalysisRecord(_OrgModel):
@@ -212,6 +213,30 @@ def _analysis_unavailable_payload(reason: str) -> dict[str, Any]:
         "dependencies": {"edge_count": 0, "file_count": 0},
         "build_method": "unavailable",
         "test_method": "unavailable",
+        "build_command": "",
+        "build_command_status": "unavailable",
+        "build_command_source": "",
+        "build_command_reason": reason,
+        "test_command": "",
+        "test_command_status": "unavailable",
+        "test_command_source": "",
+        "test_command_reason": reason,
+    }
+
+
+def _command_detection_from_payload(
+    payload: dict[str, Any], kind: str
+) -> dict[str, str]:
+    """从分析载荷取 build/test 命令识别结果 (旧载荷无字段 → unavailable)。"""
+    command = str(payload.get(f"{kind}_command") or "").strip()
+    status = str(payload.get(f"{kind}_command_status") or "").strip()
+    if not status:
+        status = "configured" if command else "unavailable"
+    return {
+        "status": status,
+        "command": command,
+        "source": str(payload.get(f"{kind}_command_source") or ""),
+        "reason": str(payload.get(f"{kind}_command_reason") or ""),
     }
 
 
@@ -254,8 +279,8 @@ class ProjectAdoption:
         name: str = "",
         language: str = "",
         framework: str = "",
-        build_command: str = "",
-        test_command: str = "",
+        build_command: str | None = "",
+        test_command: str | None = "",
         project_type: str = "",
         goal: str = "",
         user_id: str = "",
@@ -272,17 +297,40 @@ class ProjectAdoption:
         if not path.is_dir():
             raise ValueError(f"repo path is not a directory: {repo_path}")
         name = name or path.name or "adopted-project"
+        explicit_build = "" if build_command is None else str(build_command).strip()
+        explicit_test = "" if test_command is None else str(test_command).strip()
         project = self._lifecycle.create_project(
             name, user_id=user_id, goal=goal, project_id=project_id
         )
         analysis = self._analyze(path, project.id)
         detected_language = analysis.payload.get("language", "") if analysis else ""
+        payload = analysis.payload if analysis else {}
+        build_detection = _command_detection_from_payload(payload, "build")
+        test_detection = _command_detection_from_payload(payload, "test")
+        if explicit_build:
+            build_detection = {
+                "status": "configured",
+                "command": explicit_build,
+                "source": "explicit build_command",
+                "reason": "command supplied by caller",
+            }
+        if explicit_test:
+            test_detection = {
+                "status": "configured",
+                "command": explicit_test,
+                "source": "explicit test_command",
+                "reason": "command supplied by caller",
+            }
+        build_command = explicit_build or build_detection["command"]
+        test_command = explicit_test or test_detection["command"]
         baseline = self._baseline(
             path,
             project.id,
             analysis_ref=analysis.id if analysis else "",
             build_command=build_command,
             test_command=test_command,
+            build_detection=build_detection,
+            test_detection=test_detection,
             language=language or detected_language,
         )
         snapshot = self._snapshot(path, project.id)
@@ -348,7 +396,7 @@ class ProjectAdoption:
             )
         try:
             payload = mod.analyze_project(path)
-        except Exception as exc:  # 失败安全: 分析异常不阻断注册
+        except Exception as exc:  # noqa: BLE001 — 失败安全: 分析异常不阻断注册
             return self._save_analysis(
                 project_id,
                 _analysis_unavailable_payload(f"analysis failed: {exc}"),
@@ -397,6 +445,8 @@ class ProjectAdoption:
         build_command: str,
         test_command: str,
         language: str,
+        build_detection: dict[str, Any] | None = None,
+        test_detection: dict[str, Any] | None = None,
     ) -> BaselineRecord:
         """Baseline Validation → 基线记录 (build/test 失败安全)。"""
         mod = _load_exec_adoption()
@@ -426,8 +476,10 @@ class ProjectAdoption:
                     build_command=build_command,
                     test_command=test_command,
                     language=language,
+                    build_detection=build_detection,
+                    test_detection=test_detection,
                 )
-            except Exception as exc:  # 失败安全: 基线异常不阻断注册
+            except Exception as exc:  # noqa: BLE001 — 失败安全: 基线异常不阻断注册
                 payload = {
                     "build": {
                         "status": "unavailable",
@@ -503,7 +555,7 @@ class ProjectAdoption:
         else:
             try:
                 payload = mod.build_context_snapshot(path)
-            except Exception as exc:  # 失败安全: 快照异常不阻断注册
+            except Exception as exc:  # noqa: BLE001 — 失败安全: 快照异常不阻断注册
                 payload = {
                     "tree": [],
                     "tree_entries": 0,

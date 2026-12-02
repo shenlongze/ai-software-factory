@@ -30,13 +30,13 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 #: 默认审计记录文件 (~/.factory/exec/execution_records.json — workspace 缺省 = data_dir)
 DEFAULT_RECORDS_FILE = Path.home() / ".factory" / "exec" / "execution_records.json"
 
 
-def record_execution(record: dict, records_file: Optional[Path] = None) -> None:
+def record_execution(record: dict, records_file: Path | None = None) -> None:
     """append 一条执行记录 (原子写; 目录不存在创建; 失败安全 — 审计不阻断执行)。
 
     records_file 可注入 (测试/隔离工作区); 缺省 → ~/.factory/exec/execution_records.json。
@@ -55,7 +55,7 @@ def record_execution(record: dict, records_file: Optional[Path] = None) -> None:
         return
 
 
-def load_records(records_file: Optional[Path] = None) -> list[dict]:
+def load_records(records_file: Path | None = None) -> list[dict]:
     """读回全部执行记录; 缺文件/损坏/非列表 → [] (失败安全, 永不抛)。"""
     path = Path(records_file) if records_file is not None else DEFAULT_RECORDS_FILE
     try:
@@ -76,14 +76,14 @@ def _trace_cost(record: dict[str, Any]) -> float:
     if isinstance(value, (int, float)):
         try:
             return float(value)
-        except (TypeError, ValueError):  # noqa: BLE001 — 失败安全
+        except (TypeError, ValueError):
             return 0.0
     match = re.search(r"\d+(?:\.\d+)?", str(value))
     if not match:
         return 0.0
     try:
         return float(match.group())
-    except (TypeError, ValueError):  # noqa: BLE001 — 失败安全
+    except (TypeError, ValueError):
         return 0.0
 
 
@@ -111,7 +111,7 @@ class ProductionTrace:
     def build(
         cls,
         project_dir: Path,
-        workspace: Optional[Path] = None,
+        workspace: Path | None = None,
     ) -> dict[str, Any]:
         """项目目录 (+ 可选工作区) → 生产审计链 dict (失败安全, 不抛)。"""
         project_dir = Path(project_dir)
@@ -211,7 +211,7 @@ class ProductionTrace:
 
 
 def write_production_trace(
-    project_dir: Path, workspace: Optional[Path] = None
+    project_dir: Path, workspace: Path | None = None
 ) -> dict[str, Any]:
     """build + save 一步完成 (验收 H 便捷入口): 返回 trace dict, 同时落盘。"""
     trace = ProductionTrace.build(project_dir, workspace=workspace)

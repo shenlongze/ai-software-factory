@@ -10,6 +10,7 @@
 docs/ssot/architecture.md                     ← 架构 SSoT v0.3（2026-09-15, 状态: 生效）
 docs/adr/0037-root-layout-decision.md         ← 根布局定案
 docs/adr/0038-api-layer-retirement.md         ← API 层退役
+docs/adr/0039-core-domain-contracts-and-ssot.md ← 核心领域契约与 SSOT 裁决（2026-11-21, 待审阅）
 docs/00-index/CURRENT_SYSTEM_TRUTH.md
 docs/audit/product-system-baseline/STEP10_DOMAIN_FREEZE.md
 ```

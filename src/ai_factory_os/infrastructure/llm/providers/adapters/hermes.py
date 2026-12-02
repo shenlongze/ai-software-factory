@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from typing import Iterator
+from collections.abc import Iterator
 
 from providers.provider import ProviderAdapter
 from providers.types import ProviderRequest, ProviderResponse
@@ -114,8 +114,27 @@ class HermesProviderAdapter(ProviderAdapter):
         return self._invoke(prompt, request)
 
     def _invoke(self, prompt: str, request: ProviderRequest) -> ProviderResponse:
-        """subprocess hermes -z prompt → ProviderResponse (失败全部映射为 error)。"""
-        argv = [self._command, "-z", prompt]
+        """subprocess hermes -z prompt → ProviderResponse (失败全部映射为 error)。
+
+        ★ 2026-11-22（F1-②）: **注入 model / provider**。
+          原来 `argv = [cmd, "-z", prompt]` 只传 prompt，`request.model` 仅用于
+          标注 ProviderResponse —— 路由决策的 model **从未到达实际调用** ✗
+          Hermes CLI 支持 `-m/--model` 与 `--provider`，故显式转发。
+          未给时不加参数（保持旧调用者行为，不伪造 `hermes-default`）。
+        """
+        argv = [self._command]
+        if request.model:
+            argv += ["-m", str(request.model)]
+        # ★ 2026-11-22（P-075 修正）: `--provider` 只在它确实是 hermes CLI
+        #   认识的 provider 名时才转发。
+        #   实测：Factory 的 Provider id `hermes`（POS/智能来源标识）不是
+        #   hermes CLI 的 provider 名 ⇒ 传进去会被拒绝：
+        #     "Unknown provider 'hermes' ... exit code 2"
+        #   而 `deepseek` 这类同名的才合法。
+        pid = str(request.provider_id or "").strip()
+        if pid and pid != self.PROVIDER_ID:
+            argv += ["--provider", pid]
+        argv += ["-z", prompt]
         try:
             completed = subprocess.run(
                 argv,

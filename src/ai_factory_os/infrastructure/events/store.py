@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from .types import Event, EventType, format_timestamp
 
@@ -76,10 +77,9 @@ class EventStore:
 
     def append(self, event: Event) -> Event:
         """追加一条事件, 由存储层分配 seq 并回填 (frozen 模型 → model_copy 返回新实例)。"""
-        with self._lock:
-            with self._conn:  # 事务
-                cur = self._conn.execute(_INSERT_SQL, event.to_row())
-                seq = cur.lastrowid
+        with self._lock, self._conn:  # 事务
+            cur = self._conn.execute(_INSERT_SQL, event.to_row())
+            seq = cur.lastrowid
         return event.model_copy(update={"seq": seq})
 
     # ------------------------------------------------------------------ 查询
@@ -224,10 +224,10 @@ class EventStore:
         with self._lock:
             self._conn.close()
 
-    def __enter__(self) -> "EventStore":
+    def __enter__(self) -> EventStore:
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
     @property

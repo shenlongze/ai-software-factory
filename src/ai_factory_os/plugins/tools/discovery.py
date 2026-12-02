@@ -21,7 +21,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 #: 本机 AI CLI 候选 (增强层 — 发现但不依赖)
 AI_CLI_NAMES: tuple[str, ...] = ("codex", "hermes", "openclaw", "claude")
@@ -104,7 +104,7 @@ def _parse_codex_toml(path: Path) -> list[ToolInfo]:
         text = path.read_text(encoding="utf-8")
     except Exception:  # noqa: BLE001 — 只读失败安全
         return tools
-    current: Optional[str] = None
+    current: str | None = None
     command = ""
     args: list[str] = []
     for raw in text.splitlines():
@@ -161,7 +161,7 @@ def _parse_claude_json(path: Path) -> list[ToolInfo]:
     return tools
 
 
-def discover_mcp_servers(home: Optional[Path] = None) -> list[ToolInfo]:
+def discover_mcp_servers(home: Path | None = None) -> list[ToolInfo]:
     """配置扫描 → MCP server 列表 (只读; 缺失/损坏 → 跳过)。"""
     home = Path(home or Path.home())
     tools: list[ToolInfo] = []
@@ -188,7 +188,7 @@ def discover_mcp_servers(home: Optional[Path] = None) -> list[ToolInfo]:
     return deduped
 
 
-def discover_all(home: Optional[Path] = None) -> list[ToolInfo]:
+def discover_all(home: Path | None = None) -> list[ToolInfo]:
     """全部工具 (AI CLI + MCP), CLI 在前。"""
     return discover_ai_clis() + discover_mcp_servers(home=home)
 

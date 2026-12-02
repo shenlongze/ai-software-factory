@@ -10,7 +10,7 @@
 
 import sys
 
-from ai_factory_os.infrastructure.process.cli import main  # noqa: E402 — 入口 stub 先导包后运行
+from ai_factory_os.infrastructure.process.cli import main
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -17,10 +17,21 @@ from __future__ import annotations
 
 from providers.provider import ProviderAdapter
 
+from .direct import (
+    CompositeProviderAdapter,
+    DirectHTTPProviderAdapter,
+    build_provider_adapters,
+)
 from .hermes import HermesProviderAdapter
 
 BUILTIN_PROVIDER_ADAPTERS: dict[str, ProviderAdapter] = {
     HermesProviderAdapter.PROVIDER_ID: HermesProviderAdapter(),
 }
 
-__all__ = ["HermesProviderAdapter", "BUILTIN_PROVIDER_ADAPTERS"]
+__all__ = [
+    "BUILTIN_PROVIDER_ADAPTERS",
+    "CompositeProviderAdapter",
+    "DirectHTTPProviderAdapter",
+    "HermesProviderAdapter",
+    "build_provider_adapters",
+]

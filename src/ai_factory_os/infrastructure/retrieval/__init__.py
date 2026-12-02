@@ -10,12 +10,6 @@
 
 from __future__ import annotations
 
-from .types import (
-    RetrievalCandidate,
-    RetrievalRequest,
-    RetrievalScore,
-    RetrievalSource,
-)
 from .external_source import (
     MockExternalSource,
     clear_external_sources,
@@ -36,24 +30,30 @@ from .retriever import (
     ProjectRetriever,
     Retriever,
 )
+from .types import (
+    RetrievalCandidate,
+    RetrievalRequest,
+    RetrievalScore,
+    RetrievalSource,
+)
 
 __all__ = [
+    "AuditRetriever",
+    "ExperienceRetriever",
+    "IngestResult",
+    "KnowledgeHit",
+    "KnowledgeStore",
+    "MockExternalSource",
+    "ProjectRetriever",
     "RetrievalCandidate",
+    "RetrievalOrchestrator",
     "RetrievalRequest",
     "RetrievalScore",
     "RetrievalSource",
-    "RetrievalOrchestrator",
     "Retriever",
-    "ExperienceRetriever",
-    "AuditRetriever",
-    "ProjectRetriever",
-    "KnowledgeStore",
-    "KnowledgeHit",
-    "IngestResult",
-    "rag_query",
-    "MockExternalSource",
-    "register_external_source",
-    "get_external_sources",
     "clear_external_sources",
     "configured_external_sources",
+    "get_external_sources",
+    "rag_query",
+    "register_external_source",
 ]

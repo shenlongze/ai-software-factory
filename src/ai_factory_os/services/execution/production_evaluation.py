@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ai_factory_os.services.execution.production_run import get_production_run
 from ai_factory_os.services.execution.node_runtime import get_node_run
+from ai_factory_os.services.execution.production_run import get_production_run
 from ai_factory_os.services.organization.artifact_lifecycle import get_artifact
 
 #: 维度权重 (透明, 代码可审计)
@@ -37,7 +37,7 @@ TOTAL_WEIGHT = sum(WEIGHTS.values())  # 100
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _eval_path(root: Path | str, run_id: str) -> Path:

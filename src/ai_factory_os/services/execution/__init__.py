@@ -24,18 +24,18 @@ from .runtime_types import CatalogStatus, RuntimeDefinition
 from .store import CatalogStore, CatalogStoreError, CorruptCatalogStoreError
 
 __all__ = [
-    "RuntimeDefinition",
+    "DEFAULT_DEFINITIONS",
     "CatalogStatus",
-    "RuntimeCatalog",
-    "RuntimeCatalogError",
-    "RuntimeDefinitionExistsError",
-    "RuntimeDefinitionNotFoundError",
     "CatalogStore",
     "CatalogStoreError",
     "CorruptCatalogStoreError",
-    "DEFAULT_DEFINITIONS",
-    "default_definitions",
+    "RuntimeCatalog",
+    "RuntimeCatalogError",
+    "RuntimeDefinition",
+    "RuntimeDefinitionExistsError",
+    "RuntimeDefinitionNotFoundError",
     "default_definition",
+    "default_definitions",
 ]
 
 # ── 原 factory-core/execution/__init__.py（刀48 迁入）──
@@ -52,9 +52,9 @@ __all__ = [
 # 身份注册经 RuntimeRegistry (ADR-0007 决策 3)。
 
 from .dispatcher import (
-    ExecutionDispatchError,
     ExecutionDispatcher,
     ExecutionDispatcherError,
+    ExecutionDispatchError,
     NoAvailableRuntimeError,
     RuntimeAdapterNotFoundError,
 )
@@ -68,15 +68,15 @@ from .runner import (
 from .service import ExecutionService
 
 __all__ = [
+    "ExecutionDispatchError",
     "ExecutionDispatcher",
     "ExecutionDispatcherError",
-    "NoAvailableRuntimeError",
-    "RuntimeAdapterNotFoundError",
-    "ExecutionDispatchError",
+    "ExecutionNotFoundError",
+    "ExecutionRunOutcome",
     "ExecutionRunner",
     "ExecutionRunnerError",
-    "ExecutionNotFoundError",
-    "ExecutionStateError",
-    "ExecutionRunOutcome",
     "ExecutionService",
+    "ExecutionStateError",
+    "NoAvailableRuntimeError",
+    "RuntimeAdapterNotFoundError",
 ]

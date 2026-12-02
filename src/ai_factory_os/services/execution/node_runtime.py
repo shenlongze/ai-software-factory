@@ -19,9 +19,10 @@ from __future__ import annotations
 import json
 import threading
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 # ------------------------------------------------------------------ 状态
 
@@ -51,7 +52,7 @@ class NodeError(Exception):
 # ------------------------------------------------------------------ 存储
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _nodes_dir(root: Path | str) -> Path:
@@ -300,7 +301,9 @@ def _absorb_execution_artifact(
     """
     try:
         try:
-            from ai_factory_os.services.organization.artifact_lifecycle import create_artifact  # 包内
+            from ai_factory_os.services.organization.artifact_lifecycle import (
+                create_artifact,  # 包内
+            )
         except ImportError:  # 兼容直接 import (sys.path 模式)
             from artifact_lifecycle import create_artifact  # type: ignore
 
@@ -345,7 +348,9 @@ def _materialize_verify(
     """
     try:
         try:
-            from ai_factory_os.services.validation.verification_store import materialize_verification  # 包内
+            from ai_factory_os.services.validation.verification_store import (
+                materialize_verification,  # 包内
+            )
         except ImportError:  # 兼容直接 import (sys.path 模式)
             from verification_domain import materialize_verification  # type: ignore
 
@@ -398,7 +403,9 @@ def _attach_verify_evidence(
     """
     try:
         try:
-            from ai_factory_os.services.validation.evidence_store import materialize_evidence  # 包内
+            from ai_factory_os.services.validation.evidence_store import (
+                materialize_evidence,  # 包内
+            )
         except ImportError:  # 兼容直接 import (sys.path 模式)
             from evidence_domain import materialize_evidence  # type: ignore
 
@@ -654,7 +661,7 @@ def execute_node_run(
             # Repair 结果作为下一轮执行输入 (显式传递, 无 hidden state)
             if repaired.get("input"):
                 current_input.update(repaired["input"])
-            executor_fn = lambda _inp, _r=repaired: _r  # noqa: E731 — repair 结果即执行结果
+            executor_fn = lambda _inp, _r=repaired: _r
         except Exception as exc:  # noqa: BLE001
             with _lock:
                 run = get_node_run(root, run_id)

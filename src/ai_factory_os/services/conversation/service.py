@@ -26,7 +26,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -284,7 +284,7 @@ class UnderstandingService:
                 artifacts=[artifacts[k] for k in ARTIFACT_KEYS],
                 missing=missing,
                 next_actions=next_actions,
-                generated_at=format_timestamp(datetime.now(timezone.utc)),
+                generated_at=format_timestamp(datetime.now(UTC)),
             )
         except Exception as exc:  # 内部异常 → failed 事件 + 原样上抛
             record_understanding_failed(self._logger, path=str(p), error=exc)

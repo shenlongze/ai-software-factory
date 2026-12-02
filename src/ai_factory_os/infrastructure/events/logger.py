@@ -9,8 +9,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from .types import Event, EventType
 from .store import EventStore
+from .types import Event, EventType
 
 
 class EventLogger:

@@ -7,7 +7,6 @@
 AgentStore / SkillStore + 内置技能目录 (BUILTIN_SKILLS)。
 """
 
-from .types import Agent, AgentStatus, Skill
 from .registry import (
     AgentExistsError,
     AgentNotFoundError,
@@ -20,24 +19,25 @@ from .registry import (
 )
 from .skills import BUILTIN_SKILLS, builtin_skill, builtin_skill_ids
 from .store import AgentStore, CorruptStoreError, RegistryStoreError, SkillStore
+from .types import Agent, AgentStatus, Skill
 
 __all__ = [
+    "BUILTIN_SKILLS",
     "Agent",
-    "AgentStatus",
-    "Skill",
-    "AgentStore",
-    "SkillStore",
-    "AgentRegistry",
-    "SkillRegistry",
-    "AgentRegistryError",
     "AgentExistsError",
     "AgentNotFoundError",
-    "SkillRegistryError",
+    "AgentRegistry",
+    "AgentRegistryError",
+    "AgentStatus",
+    "AgentStore",
+    "CorruptStoreError",
+    "RegistryStoreError",
+    "Skill",
     "SkillExistsError",
     "SkillNotFoundError",
-    "RegistryStoreError",
-    "CorruptStoreError",
-    "BUILTIN_SKILLS",
+    "SkillRegistry",
+    "SkillRegistryError",
+    "SkillStore",
     "builtin_skill",
     "builtin_skill_ids",
 ]

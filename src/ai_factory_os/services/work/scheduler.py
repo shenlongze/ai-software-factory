@@ -21,19 +21,25 @@ import json
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-__all__ = ["create_schedule", "list_schedules", "get_schedule",
-           "enable_schedule", "disable_schedule", "delete_schedule"]
+__all__ = [
+    "create_schedule",
+    "delete_schedule",
+    "disable_schedule",
+    "enable_schedule",
+    "get_schedule",
+    "list_schedules",
+]
 
 #: 最小调度间隔（秒）—— 与老区一致
 MIN_INTERVAL_SECONDS = 10
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _schedules_file(root: Path | str) -> Path:

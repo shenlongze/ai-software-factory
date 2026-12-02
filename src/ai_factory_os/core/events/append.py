@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import replace
-from typing import Sequence
 
 from ai_factory_os.contracts.events import Event
 

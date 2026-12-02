@@ -87,10 +87,11 @@ Sprint 9 S9-001 扩展 (Approval Gate 接线, 只扩展不改核心):
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import Field, field_validator
 
@@ -103,7 +104,6 @@ from .approval import (
 )
 from .artifact import ArtifactRegistry
 from .lifecycle import DuplicateError, NotFoundError
-from .types import _OrgModel, _norm_list, new_id, utcnow
 from .projects import (
     STAGE_TRANSITIONS,
     ArtifactStatus,
@@ -113,6 +113,7 @@ from .projects import (
     _validate_exec_role,
 )
 from .store import _SectionStore
+from .types import _norm_list, _OrgModel, new_id, utcnow
 
 # ------------------------------------------------------------------ 枚举
 
@@ -130,7 +131,7 @@ class WorkflowStatus(str, Enum):
     FAILED = "failed"
 
     @classmethod
-    def parse(cls, value: Any) -> "WorkflowStatus":
+    def parse(cls, value: Any) -> WorkflowStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, cls):
             return value

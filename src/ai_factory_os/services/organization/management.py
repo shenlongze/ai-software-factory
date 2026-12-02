@@ -37,15 +37,16 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from pydantic import Field, ValidationError, field_serializer, field_validator
 
-from .types import _OrgModel, _norm_list, utcnow
 from .store import file_lock
+from .types import _norm_list, _OrgModel, utcnow
 
 T = TypeVar("T", bound="_OrgModel")
 
@@ -65,7 +66,7 @@ class TaskPriority(str, Enum):
     P3 = "P3"
 
     @classmethod
-    def parse(cls, value: Any) -> "TaskPriority":
+    def parse(cls, value: Any) -> TaskPriority:
         """宽容解析: 大小写不敏感 (p1 → P1); 枚举对象直接返回; 非法抛 ValueError。"""
         if isinstance(value, cls):
             return value
@@ -94,7 +95,7 @@ class TaskStatus(str, Enum):
     DONE = "done"
 
     @classmethod
-    def parse(cls, value: Any) -> "TaskStatus":
+    def parse(cls, value: Any) -> TaskStatus:
         if isinstance(value, cls):
             return value
         try:
@@ -114,7 +115,7 @@ class SprintStatus(str, Enum):
     COMPLETED = "completed"
 
     @classmethod
-    def parse(cls, value: Any) -> "SprintStatus":
+    def parse(cls, value: Any) -> SprintStatus:
         if isinstance(value, cls):
             return value
         try:

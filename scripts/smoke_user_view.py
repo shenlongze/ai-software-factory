@@ -37,8 +37,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from ai_factory_os.services.work import decomposition as D  # noqa: E402
-from ai_factory_os.services.work import user_view as UV  # noqa: E402
+from ai_factory_os.services.work import decomposition as D
+from ai_factory_os.services.work import user_view as UV
 
 
 def _node(nid: str, kind: str, parent: str, title: str,
@@ -317,12 +317,12 @@ def _check_mermaid(flow: dict, dataflow: dict) -> list[str]:
         head = body.splitlines()[0].strip() if body else ""
         if head not in ("flowchart TB", "flowchart LR"):
             bad.append(f"{label} 首行不是 flowchart: {head!r}")
-        sub = len(re.findall(r"^\s*subgraph ", body, re.M))
-        end = len(re.findall(r"^\s*end$", body, re.M))
+        sub = len(re.findall(r"^\s*subgraph ", body, re.MULTILINE))
+        end = len(re.findall(r"^\s*end$", body, re.MULTILINE))
         if sub != end:
             bad.append(f"{label} subgraph/end 不平衡: {sub}/{end}")
-        defined = set(re.findall(r"^\s*([A-Z]\d+)[\[(]", body, re.M))
-        used = set(re.findall(r"^\s*([A-Z]\d+)\s*(?:-->|==>|-\.)", body, re.M))
+        defined = set(re.findall(r"^\s*([A-Z]\d+)[\[(]", body, re.MULTILINE))
+        used = set(re.findall(r"^\s*([A-Z]\d+)\s*(?:-->|==>|-\.)", body, re.MULTILINE))
         if used - defined:
             bad.append(f"{label} 悬空引用: {sorted(used - defined)}")
         if not defined:

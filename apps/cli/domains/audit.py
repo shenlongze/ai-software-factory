@@ -12,7 +12,8 @@ _print_event_logs、handler（commands.py 的 cmd_event_logs）暂留原处 —�
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 
 def register(sub: Any, json_opt: Callable[[Any], None]) -> None:

@@ -44,7 +44,8 @@ imports product/providers/runtime/events.store (Removal Isolation, 同 store.py)
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .decision import (
     CLOSE_COMPETITION_GAP,
@@ -57,11 +58,12 @@ from .decision import (
 from .events import (
     record_recommendation_candidate_evaluated,
     record_recommendation_completed,
+    record_recommendation_created,
     record_recommendation_explained,
     record_recommendation_started,
-    record_recommendation_created,
 )
 from .experience import aggregate_experience_factor
+from .store import RecommendationStore
 from .types import (
     DEFAULT_HALF_LIFE_DAYS,
     Candidate,
@@ -71,14 +73,13 @@ from .types import (
     DecisionStatus,
     Evidence,
     ExperienceRecord,
-    RecommendationContext,
-    RecommendationResult,
     ReasoningDirection,
     ReasoningItem,
+    RecommendationContext,
+    RecommendationResult,
     RiskAssessment,
     RiskLevel,
 )
-from .store import RecommendationStore
 
 # ------------------------------------------------------------------ 规则评分常量
 

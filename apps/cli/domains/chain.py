@@ -19,10 +19,9 @@ Founder 定的流程:
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-
-from pathlib import Path
 
 
 def _ns(**kw: Any) -> SimpleNamespace:
@@ -32,17 +31,17 @@ def _ns(**kw: Any) -> SimpleNamespace:
 
 def _say_step(root: Path, cid: str, text: str) -> None:
     from apps.cli.domains import conversation as C
-    C._say(root, _ns(conversation_id=cid, text=text))          # noqa: SLF001
+    C._say(root, _ns(conversation_id=cid, text=text))
 
 
 def _understand_step(root: Path, cid: str) -> dict[str, Any]:
     from apps.cli.domains import conversation as C
-    return C._understand(root, _ns(conversation_id=cid))       # noqa: SLF001
+    return C._understand(root, _ns(conversation_id=cid))
 
 
 def _prd_step(root: Path, cid: str) -> dict[str, Any]:
     from apps.cli.domains import conversation as C
-    return C._prd(root, _ns(conversation_id=cid))              # noqa: SLF001
+    return C._prd(root, _ns(conversation_id=cid))
 
 
 def run_chain(
@@ -69,8 +68,8 @@ def run_chain(
       s6 拆解   —— 项目已有任务树就复用最新那棵
       s7 细拆   —— do_expand 且树里还有"未细拆"的模块时执行
     """
-    from ai_factory_os.services.conversation.intake import locate
     from ai_factory_os.services.conversation import understanding as U
+    from ai_factory_os.services.conversation.intake import locate
     from ai_factory_os.services.organization.projects import ProjectStore
     from ai_factory_os.services.work import decomposition as D
     from ai_factory_os.services.work.expand import expand_module
@@ -150,7 +149,10 @@ def run_chain(
             # ★ 顺序有依赖: 产品定义 → 交互设计 → 架构设计（架构吃前两者）
             #   （各环的生成器自己会报"缺输入", 所以顺序不能乱）
             from apps.cli.main import (
-                FactoryContext, _dispatch_arch, cmd_product_develop, cmd_product_ux,
+                FactoryContext,
+                _dispatch_arch,
+                cmd_product_develop,
+                cmd_product_ux,
             )
 
             actx = FactoryContext(root=root)
@@ -199,7 +201,9 @@ def run_chain(
             if designs:
                 try:
                     conv_loc = (U.get_conversation(root, cid) or {}).get("location") or {}
-                    from apps.cli.main import _decompose_refs   # ★ 与 `tasktree decompose` 共用同一份引用语义
+                    from apps.cli.main import (
+                        _decompose_refs,  # ★ 与 `tasktree decompose` 共用同一份引用语义
+                    )
                     _refs = _decompose_refs(designs[-1])
                     tree = D.decompose_from_design(
                         root, project_id=pid, prd_ref=_refs[0], design_metadata=_refs[1],
@@ -226,8 +230,8 @@ def run_chain(
         if not todo:
             _log("⑦ 细拆", "skip", "所有模块都已细拆")
         else:
-            from apps.cli.main import _arch_provider          # noqa: SLF001
-            prov = _arch_provider()
+            from apps.cli.main import _arch_provider
+            prov = _arch_provider(root)
             ok = stopped = failed = 0
             for d in todo:
                 name = str(d.get("display_name") or d.get("title") or "")

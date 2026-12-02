@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -59,7 +59,7 @@ class TaskStore:
         if task is None:
             raise TaskNotFoundError(f"task not found: {task_id}")
         task.status = status if isinstance(status, TaskStatus) else TaskStatus.parse(status)
-        task.updated_at = datetime.now(timezone.utc)
+        task.updated_at = datetime.now(UTC)
         self._write(task)
         return task
 

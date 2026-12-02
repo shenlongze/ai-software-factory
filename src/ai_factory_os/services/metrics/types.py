@@ -27,7 +27,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
@@ -112,7 +112,7 @@ class FailureMetrics(BaseModel):
 class FactoryMetrics(BaseModel):
     """一次工厂指标聚合的完整只读投影 (六域子模型 + 项目维度)。"""
 
-    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     project_id: str | None = None
     tasks: TaskMetrics = Field(default_factory=TaskMetrics)
     executions: ExecutionMetrics = Field(default_factory=ExecutionMetrics)

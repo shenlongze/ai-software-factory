@@ -41,11 +41,12 @@ import json
 import os
 import tempfile
 import uuid
+from collections.abc import Iterable
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
-
 
 #: 相似度阈值 (find_similar 最低命中分; 冷启动保守)
 SIMILARITY_THRESHOLD = 0.3
@@ -73,9 +74,9 @@ FAILURE_TYPES: tuple[str, ...] = (
 
 def _now_utc() -> str:
     """统一 UTC 时间戳 (ISO 8601, 字符串排序 == 时间排序)。"""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _new_ctx_id() -> str:

@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -33,7 +33,7 @@ class ProviderStatus(str, Enum):
     DISABLED = "DISABLED"  # 禁用 (不参与选择/执行)
 
     @classmethod
-    def parse(cls, value: str) -> "ProviderStatus":
+    def parse(cls, value: str) -> ProviderStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, ProviderStatus):
             return value
@@ -86,7 +86,7 @@ class ProviderDefinition(BaseModel):
     status: ProviderStatus = ProviderStatus.ACTIVE
     config_schema: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod

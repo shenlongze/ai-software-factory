@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -67,7 +67,7 @@ class ChangeTrigger(BaseModel):
     task_type: str | None = None
     required_validation: str = "PASS"
     target_workflow: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod
@@ -149,7 +149,7 @@ class ChangeEvaluation(BaseModel):
     triggered_workflow: str | None = None
     run_id: str | None = None
     error: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status", mode="before")
     @classmethod

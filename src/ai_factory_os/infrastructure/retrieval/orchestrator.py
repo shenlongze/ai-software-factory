@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
-from .types import RetrievalCandidate, RetrievalRequest, RetrievalSource
 from .retriever import Retriever
+from .types import RetrievalCandidate, RetrievalRequest, RetrievalSource
 
 
 def _estimate_tokens(text: str) -> int:
@@ -21,20 +21,20 @@ class RetrievalOrchestrator:
     """统一检索编排: 注册 → 检索 → 去重 → 排序 → Top-K → Budget。"""
 
     def __init__(self, max_context_tokens: int = 12000) -> None:
-        self._retrievers: Dict[RetrievalSource, Retriever] = {}
+        self._retrievers: dict[RetrievalSource, Retriever] = {}
         self.max_context_tokens = max_context_tokens
 
     def register(self, source_type: RetrievalSource, retriever: Retriever) -> None:
         """注册来源 (ExternalRAGRetriever 未来同接口)。"""
         self._retrievers[source_type] = retriever
 
-    def registered_sources(self) -> List[str]:
+    def registered_sources(self) -> list[str]:
         return [s.value for s in self._retrievers]
 
-    def retrieve(self, request: RetrievalRequest) -> tuple[List[RetrievalCandidate], Dict[str, Any]]:
+    def retrieve(self, request: RetrievalRequest) -> tuple[list[RetrievalCandidate], dict[str, Any]]:
         """多来源 → 去重 → 排序 → Top-K → Budget → (candidates, stats)。"""
         start = _now()
-        all_candidates: List[RetrievalCandidate] = []
+        all_candidates: list[RetrievalCandidate] = []
         if request.source_type is not None:
             sources = [request.source_type]
         else:
@@ -51,7 +51,7 @@ class RetrievalOrchestrator:
 
         # 去重 (source_type + source_id)
         seen: set = set()
-        unique: List[RetrievalCandidate] = []
+        unique: list[RetrievalCandidate] = []
         for c in all_candidates:
             key = (c.source_type.value, c.source_id)
             if key in seen:
@@ -70,7 +70,7 @@ class RetrievalOrchestrator:
         top = unique[:k]
 
         # Context Budget
-        selected: List[RetrievalCandidate] = []
+        selected: list[RetrievalCandidate] = []
         total_tokens = 0
         budget = request.max_tokens or self.max_context_tokens
         discarded = 0

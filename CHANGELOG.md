@@ -1,5 +1,43 @@
 # Changelog
 
+## [v1.4.0] — 2026-11-22
+
+**统一路由收尾 + Provider 执行适配 + Capability 契约治理**
+
+### Added
+- `providers/adapters/direct.py` —— `DirectHTTPProviderAdapter`（复用 `streaming.stream_chat`
+  作为唯一 HTTP 执行实现，不新建 HTTP Client）+ `CompositeProviderAdapter`（按 provider
+  分派：hermes 走 subprocess，其余走直连）+ `build_provider_adapters(root)` 装配函数
+  + 六类执行错误分类（ROUTING_FAILED / ADAPTER_UNAVAILABLE / CREDENTIAL_ERROR /
+  PROVIDER_ERROR / EXECUTION_TIMEOUT / GENERATION_FAILED）。
+- `providers/capability_contract.py` —— Capability 唯一权威契约：引用
+  `router.CAPABILITY_VOCABULARY`，提供三类主体（模型声明 / Provider 估算 / 任务需求）
+  的独立适用性校验、别名归一、三来源统一校验。
+- `factory model vocabulary` —— Capability 契约 CI 检查（三来源 vs 唯一词表）。
+- `resolve_task_type()` + `TaskTypeState` 五态（NOT_PROVIDED / MAPPED /
+  UNKNOWN_TASK_TYPE / UNMAPPED_TASK_TYPE / INVALID_CAPABILITY_MAPPING）。
+- `ProductGenerationContractError` —— 非法能力映射在正式执行入口失败关闭。
+
+### Fixed
+- **P-075**：ProductGenerator 只有 hermes adapter，Router 选 deepseek 时
+  `no adapter implementation`。改为按 providers.json 装配，deepseek 具备真实执行路径。
+- **HermesProviderAdapter 转发 `--provider hermes` 被 CLI 拒绝**
+  （`Unknown provider 'hermes'` exit 2）—— Factory 的 provider id 不等于 hermes CLI 的
+  provider 名，改为只在非 Factory 自有 id 时转发。
+- **`resolve_direct_provider` 对显式指定的 Provider 不检查 `enabled`** —— 被禁用的
+  Provider 仍能直连。
+- **`RouteDecision` 无 `estimated_cost`** 导致 product generate 运行时 AttributeError。
+- **`ProviderRequest.provider_id` 未设置** —— Adapter 无从转发目标 Provider。
+- **F4-②**：`INVALID_CAPABILITY_MAPPING` 原来静默降级成通用推荐，现于正式执行入口失败关闭。
+- **`tool-use` vs `tool_use` 别名分裂** —— Provider 能力矩阵用连字符、生产 models.json
+  用下划线，跨来源比较必然误判；加 `CAPABILITY_ALIASES` 归一（不迁移生产数据）。
+
+### Changed
+- `model_catalog.suggest()` 的 `min_quality` 从静默忽略改为显式告警（NOT_IMPLEMENTED）。
+
+### Known Blocked
+- `research → analysis`：`analysis` 不在能力词表、无模型声明、与 `reasoning` 无等价证明
+  ⇒ **CONTRACT_BLOCKED**，正式执行已阻断，等待产品所有者裁决（纳入词表 / 改 research 需求 / 保持阻断）。
 ## [v1.3.50] — 2026-10-13
 
 **项目进度与交接说明**（Founder:「写一个现在项目进度的说明，方便我使用其它开发工具继续进行开发任务」）

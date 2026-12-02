@@ -44,6 +44,7 @@ def wire(*, verbose: bool = False) -> dict[str, str]:
     # ── conversation.formalization: 会话 ↔ 项目绑定
     try:
         from ai_factory_os.services.conversation import formalization as _F
+
         # ★ 2026-09-15 已切新地基: services/conversation/binding.py（老区 Orchestrator 那块的做法）
         from ai_factory_os.services.conversation.binding import (
             ensure_project_binding as _bind,
@@ -57,8 +58,8 @@ def wire(*, verbose: bool = False) -> dict[str, str]:
 
     # ── organization.artifact_lifecycle: 审批读取（破环2 的注入点）
     try:
+        from ai_factory_os.services.governance.store import ApprovalStore  # ★ 已切新地基
         from ai_factory_os.services.organization import artifact_lifecycle as _AL
-        from ai_factory_os.services.governance.store import ApprovalStore   # ★ 已切新地基
 
         def _get_approval(root, approval_id):    # 老签名 → 新 store（返回 dict 或 None）
             rec = ApprovalStore(Path(root) / "governance").get(approval_id)

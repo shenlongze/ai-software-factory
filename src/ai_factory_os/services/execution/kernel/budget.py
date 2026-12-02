@@ -157,7 +157,7 @@ class BudgetPolicy(BaseModel):
         return [str(x) for x in v] if v is not None else []
 
     @model_validator(mode="after")
-    def _derive_limits(self) -> "BudgetPolicy":
+    def _derive_limits(self) -> BudgetPolicy:
         """推导字段: token_limit/char_limit 为 0 → 从 total_budget 推导。"""
         if self.token_limit <= 0:
             self.token_limit = max(1, self.total_budget // 4)

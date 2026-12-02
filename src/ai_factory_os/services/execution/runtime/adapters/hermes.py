@@ -31,7 +31,11 @@ import re
 import subprocess
 
 from ai_factory_os.services.execution.runtime.adapter import RuntimeAdapter
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult, ExecutionStatus
+from ai_factory_os.services.execution.runtime.types import (
+    ExecutionRequest,
+    ExecutionResult,
+    ExecutionStatus,
+)
 
 DEFAULT_COMMAND = "hermes"          # 默认 CLI 命令名 (走 PATH 解析)
 DEFAULT_TIMEOUT = 900               # 默认超时 (秒): 真实 agent 干完一个叶常要几分钟 —— 300s 实测不够
@@ -57,7 +61,7 @@ _VERDICT_CONTRACT = "\n".join((
 ))
 
 #: 裁定标记（解析用; 取最后一行, 容忍前后文）
-_VERDICT_RE = re.compile(r"EXEC-VERDICT:\s*(\{.*?\})", re.S)
+_VERDICT_RE = re.compile(r"EXEC-VERDICT:\s*(\{.*?\})", re.DOTALL)
 _VERDICTS = ("done", "needs_decision", "blocked")
 
 # 失败错误消息前缀 (稳定, 供测试/审计断言)
@@ -128,12 +132,27 @@ class HermesRuntimeAdapter(RuntimeAdapter):
         """
         prompt = self._build_prompt(request)
         argv = [self._command, "-z", prompt]
+        # ★ 2026-11-22（R-01 / 架构裁决第 3 项）: 把父进程的路由决策**注入子进程**。
+        #   调查结论: hermes CLI 正式支持 `-m MODEL` 与 `--provider PROVIDER`，
+        #   因此用正式 flag 注入，不写进 prompt（写 prompt 不算注入，任务书明确禁止）。
+        #   取不到决策 ⇒ 不传，交给 hermes 自己的配置（不伪造）。
+        _prov, _model = self._route_hint(request)
+        if _prov:
+            argv += ["--provider", _prov]
+        if _model:
+            argv += ["-m", _model]
+        # ★ 2026-11-21 修（执行体在错目录里干活）: 原来**不传 cwd** ⇒ 子进程继承
+        #   调度器进程的当前目录（实测: 工厂数据根/随便某个目录）, 执行体在那里
+        #   "建好了骨架、npm install 通过", 而**项目仓库里一个文件都没变** ✗
+        #   ⇒ 从 input 取项目仓库路径作工作目录; 取不到/不存在 ⇒ 退回 None（老行为, 不编）。
+        _cwd = self._workdir(request)
         try:
             completed = subprocess.run(
                 argv,
                 capture_output=True,
                 text=True,
                 timeout=self._timeout,
+                cwd=_cwd,
             )
         except FileNotFoundError:
             return self._failed(
@@ -159,21 +178,65 @@ class HermesRuntimeAdapter(RuntimeAdapter):
             suffix = f": {detail}" if detail else ""
             return self._failed(request, _ERR_NO_OUTPUT.format(suffix))
 
+        # ★ 2026-11-21 修（状态失真）: 原来**无条件** SUCCESS，只把 verdict 塞进 output。
+        #   实测: Agent 明说 `verdict=needs_decision`（"本任务无法按验收标准执行，需要人裁决"），
+        #   执行仍记 SUCCESS / 事件记 OK / 叶被回写成"完成（100%）"⇒ 监控显示干成了，实际没干 ✗
+        #   `_parse_verdict` 的注释写着"绝不当作完成"，但下游无人消费 ⇒ 等于没写。
+        #   ⇒ 裁定说了算: 只有 done / 没表态("") 才算 SUCCESS;
+        #     needs_decision / blocked 一律 FAILED（未达成验收），原因落 error 供追溯。
+        _v = _parse_verdict(stdout)
+        _verdict = _v.get("verdict") or ""
+        _reason = _v.get("verdict_reason") or ""
+        _ok = _verdict in ("", "done")
+        _status = ExecutionStatus.SUCCESS if _ok else ExecutionStatus.FAILED
         return ExecutionResult(
             id=self._result_id(request.id),
             request_id=request.id,
-            status=ExecutionStatus.SUCCESS,
+            status=_status,
+            error=None if _ok else (
+                f"verdict={_verdict}: {_reason}" if _reason else f"verdict={_verdict}"
+            ),
             output={
                 "stdout": stdout,
                 "instruction": prompt,
                 "runtime_id": self.RUNTIME_ID,
                 "exit_code": completed.returncode,
                 # ★ 裁定（第 3 项）: 执行体显式说自己干成了什么; 没这行 ⇒ verdict="" （没表态）
-                **_parse_verdict(stdout),
+                **_v,
             },
         )
 
     # ------------------------------------------------------------------ 输入解析
+
+    @staticmethod
+    def _route_hint(request: ExecutionRequest) -> tuple[str, str]:
+        """从请求 input 取父进程路由决策的 (provider_id, model_id)。
+
+        ★ 2026-11-22（R-01）: 执行体**不得**自行选模型。父进程（exec run / scheduler）
+          已用 `LLMRouter` 决策并把结果放进 `input`；这里只读取并注入子进程。
+          取不到 → 返回 ("","")，由 hermes 自己的配置决定（不编造、不猜）。
+        """
+        try:
+            inp = getattr(request, "input", None) or {}
+            pid = str(inp.get("provider_id") or "").strip()
+            mid = str(inp.get("model_id") or "").strip()
+            return pid, mid
+        except Exception:  # noqa: BLE001 — input 异常不影响执行
+            return "", ""
+
+    @staticmethod
+    def _workdir(request: ExecutionRequest) -> str | None:
+        """从 input 取**项目仓库路径**作子进程工作目录（取不到 ⇒ None = 继承当前目录）。
+
+        键名与调度器简报一致（`scheduler_wiring.StoreExecution._brief` 写入 `project_dir`）;
+        兼容 `repo_path` / `repo` 两种历史写法。目录不存在 ⇒ None（不编, 退回老行为）。
+        """
+        data = request.input or {}
+        for key in ("project_dir", "repo_path", "repo"):
+            raw = str(data.get(key) or "").strip()
+            if raw and os.path.isdir(raw):
+                return raw
+        return None
 
     @staticmethod
     def _build_prompt(request: ExecutionRequest) -> str:

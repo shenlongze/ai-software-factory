@@ -34,11 +34,16 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 from ai_factory_os.services.execution.runtime.adapter import RuntimeAdapter
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult, ExecutionStatus
+from ai_factory_os.services.execution.runtime.types import (
+    ExecutionRequest,
+    ExecutionResult,
+    ExecutionStatus,
+)
 
 from .costs import ProviderCostModel, estimate_call_cost
 from .events import (
@@ -54,14 +59,49 @@ from .usage import ProviderUsage, UsageStore
 
 @dataclass(frozen=True)
 class ProviderContext:
-    """一次已完成的 Provider 选择 (集成层上下文, 经 CLI 装配点传递)。"""
+    """一次已完成的 Provider 选择 (集成层上下文, 经 CLI 装配点传递)。
+
+    ★ 2026-11-22（F1）: 增加 `model_id` / `decision_id` / `routing_policy`，
+      由统一路由的 RouteDecision 填充。`model` 保留为兼容别名。
+    """
 
     provider_id: str
     model: str | None = None
-    source: str = "project"  # explicit|project|agent|runtime|default
+    source: str = "project"  # explicit|project|agent|runtime|default|router:*
+    decision_id: str = ""
+    routing_policy: str = ""
+
+    @property
+    def model_id(self) -> str | None:
+        return self.model
 
     def to_dict(self) -> dict[str, Any]:
-        return {"provider_id": self.provider_id, "model": self.model, "source": self.source}
+        return {"provider_id": self.provider_id, "model": self.model,
+                "source": self.source, "decision_id": self.decision_id,
+                "routing_policy": self.routing_policy}
+
+
+def carry_provider_input(request: ExecutionRequest, provider_id: str,
+                         model_id: str | None = None,
+                         decision_id: str = "",
+                         routing_policy: str = "") -> ExecutionRequest:
+    """把**完整路由决策**注入 ExecutionRequest.input（新实例，不改原对象）。
+
+    ★ 2026-11-21 原实现只注入 provider_id，**不改模型** ⇒ 执行体拿的是自己的
+      DEFAULT_MODEL，路由决策的 model 从未到达执行层 ✗
+    ★ 2026-11-22（F1）: 补齐 model_id / decision_id / routing_policy。
+      HermesRuntimeAdapter._route_hint 读这些键 → 用 `--provider` / `-m` 传给子进程。
+
+    未给 model_id 时**不写该键**（保持旧调用者行为，不伪造空模型）。
+    """
+    extra: dict[str, Any] = {"provider_id": provider_id}
+    if model_id:
+        extra["model_id"] = model_id
+    if decision_id:
+        extra["decision_id"] = decision_id
+    if routing_policy:
+        extra["routing_policy"] = routing_policy
+    return request.model_copy(update={"input": {**request.input, **extra}})
 
 
 def provider_context_from_selection(
@@ -76,15 +116,6 @@ def provider_context_from_selection(
     return ProviderContext(
         provider_id=selection.provider_id, model=model, source=selection.source,
     )
-
-
-def carry_provider_input(request: ExecutionRequest, provider_id: str) -> ExecutionRequest:
-    """把 provider_id 注入 ExecutionRequest.input (不改模型, 新实例)。
-
-    input 是 dict, 调用方构造 — 携带未知键对 Runtime Adapter 透明
-    (HermesRuntimeAdapter 忽略未知键, phase8b1-status.md §3 兼容约束)。
-    """
-    return request.model_copy(update={"input": {**request.input, "provider_id": provider_id}})
 
 
 class ProviderCarrierAdapter(RuntimeAdapter):
@@ -145,7 +176,14 @@ class ProviderCarrierAdapter(RuntimeAdapter):
         委托异常 → provider.execution.failed + usage (success=False) 后原样抛出
         (Runner 防御兜底转 FAILED)。
         """
-        request = carry_provider_input(request, self._context.provider_id)
+        # ★ 2026-11-22（F1）: 注入**完整路由决策**（provider + model + decision_id + policy）。
+        #   原来只注入 provider_id ⇒ 执行体的 model 来自它自己的 DEFAULT_MODEL ✗
+        request = carry_provider_input(
+            request, self._context.provider_id,
+            model_id=self._context.model,
+            decision_id=self._context.decision_id,
+            routing_policy=self._context.routing_policy,
+        )
         provider_id = self._context.provider_id
         model = self._context.model
         execution_id = request.id

@@ -74,7 +74,7 @@ def _parse(content: str) -> list[dict[str, Any]] | None:
     return out or None     # ★ 允许只返回 1 个（= "已经是一件事, 不该再拆"）
 
 
-def expand_module(          # noqa: N802 — 名字保留（对外已用）
+def expand_module(
     module_title: str,
     *,
     desc: str = "",
@@ -95,7 +95,7 @@ def expand_module(          # noqa: N802 — 名字保留（对外已用）
     return kids
 
 
-from pathlib import Path  # noqa: E402 — 局部补（本函数签名用）
+from pathlib import Path
 
 
 def expand_to_minimal(

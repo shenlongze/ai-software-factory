@@ -14,22 +14,23 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 
-from ai_factory_os.plugins.agents.registry import AgentRegistry
-from ai_factory_os.plugins.agents.store import AgentStore
 from assignment.allocator import AgentAllocator
 from assignment.matcher import AgentMatcher
 from assignment.store import AssignmentStore
+from workflows.engine import WorkflowEngine
+from workflows.store import WorkflowStore
+
 from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.services.execution.service import ExecutionService
+from ai_factory_os.plugins.agents.registry import AgentRegistry
+from ai_factory_os.plugins.agents.store import AgentStore
 from ai_factory_os.services.execution.runtime.adapter import RuntimeAdapter
 from ai_factory_os.services.execution.runtime.adapters import BUILTIN_ADAPTERS
 from ai_factory_os.services.execution.runtime.registry import RuntimeRegistry
 from ai_factory_os.services.execution.runtime.store import RuntimeStore
+from ai_factory_os.services.execution.service import ExecutionService
 from ai_factory_os.services.work.store import TaskStore
-from workflows.engine import WorkflowEngine
-from workflows.store import WorkflowStore
 
 from .engine import OrchestrationEngine, OrchestrationOutcome
 

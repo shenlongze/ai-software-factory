@@ -22,4 +22,4 @@ __version__ = "0.1.0"
 from .errors import RuntimeError
 from .manager import RuntimeManager
 
-__all__ = ["RuntimeManager", "RuntimeError"]
+__all__ = ["RuntimeError", "RuntimeManager"]

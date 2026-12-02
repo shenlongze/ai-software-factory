@@ -32,10 +32,19 @@
 三份清单，各自为唯一权威；`services/` 与 `api/domains/` 的目录必须与本节一致，
 漂移由守卫 `scripts/check_classification.py` 报红（R20/R21）。
 
-**契约域（`contracts/`，13）**
+**契约域（`contracts/`，16）**
 
 `identity` · `organization` · `work` · `resource` · `execution` · `governance` ·
-`learning` · `conversation` · `scheduling` · `events` · `errors` · `llm` · `entity`
+`learning` · `conversation` · `scheduling` · `events` · `errors` · `llm` · `entity` · `release` ·
+`actions` · `envfacts`
+
+> 2026-11-25 新增 `release`（Release Manifest 契约）—— Foundation P1 T-03：
+> Release Version / Source Version / Git Commit / 制品 SHA256 / 兼容性声明；
+> 纯 dataclass，无 IO；签名字段为 R2 预留（未裁决，不做验签）。
+>
+> 2026-11-25 新增 `actions` + `envfacts`（会话层结构化）—— S1 T1/T2：
+> `actions` = 结构化动作清单契约（ActionSpec/ActionCatalog，无 IO）；
+> `envfacts` = 环境事实契约（Fact/EnvironmentFacts，`absent` 不得携带值以防编造）。
 
 **服务域（`services/`，12）**
 

@@ -35,7 +35,7 @@ Intelligence 上下文组装; 完整依赖/调用链见 exec/repo_intelligence.p
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -344,7 +344,7 @@ class RepositoryIndex(BaseModel):
         """模块内全部文件 (模块边界; 相关文件聚合输入)。"""
         return [f for f in self.files if f.module == module]
 
-    def recompute_importance(self, dependents: dict[str, int]) -> "RepositoryIndex":
+    def recompute_importance(self, dependents: dict[str, int]) -> RepositoryIndex:
         """依赖数增强: 被 ≥3 文件依赖的核心文件升 high (依赖分析后调用)。
 
         dependents: {文件相对路径: 被依赖文件数} (Dependency Intelligence
@@ -441,7 +441,7 @@ class RepositoryIndexer:
         return RepositoryIndex(
             root=str(self._root),
             files=files,
-            generated_at=datetime.now(timezone.utc).isoformat(),
+            generated_at=datetime.now(UTC).isoformat(),
         )
 
     @staticmethod

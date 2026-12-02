@@ -25,7 +25,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -36,7 +36,7 @@ from ai_factory_os.infrastructure.events.types import format_timestamp
 
 def _now() -> str:
     """统一 UTC 时间戳 (与 Event 存储格式一致, 字符串排序 == 时间排序)。"""
-    return format_timestamp(datetime.now(timezone.utc))
+    return format_timestamp(datetime.now(UTC))
 
 
 class ApprovalRequired(str, Enum):

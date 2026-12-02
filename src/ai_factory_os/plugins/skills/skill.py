@@ -40,6 +40,7 @@ agent_runtime.py / provider.py 主逻辑。
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -92,9 +93,9 @@ class SkillPermissionPolicy(BaseModel):
 
 def _now_iso() -> str:
     """当前时间 ISO 串（hm-2 修订痕迹用）。"""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _bump_version(v: str) -> str:
@@ -140,7 +141,7 @@ class Skill(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _tools_dedup(self) -> "Skill":
+    def _tools_dedup(self) -> Skill:
         """tools 保序去重 (引用列表干净, 权限链遍历无重复)。"""
         if len(self.tools) != len(dict.fromkeys(self.tools)):
             self.tools = list(dict.fromkeys(self.tools))
@@ -281,7 +282,7 @@ class SkillRegistry:
     @classmethod
     def with_system_skills(
         cls, tool_registry: ToolRegistry | None = None
-    ) -> "SkillRegistry":
+    ) -> SkillRegistry:
         """启动加载系统 Skill (本 Task: 3 个职业 Skill — 组合与约束层)。"""
         registry = cls(tool_registry=tool_registry)
         for skill in build_system_skills():

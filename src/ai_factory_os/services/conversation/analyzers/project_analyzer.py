@@ -25,8 +25,8 @@ from ..types import ProjectBasicInfo
 from .artifact_detector import (
     ARTIFACT_DETECTORS,
     ArtifactDetector,
-    collect_files,
     _first_has_any,
+    collect_files,
 )
 
 #: 源码/部署/运维目录名 (type/status 推断用, 小写)

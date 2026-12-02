@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
@@ -71,7 +71,7 @@ class ValidationReport(BaseModel):
     level: str = "L2"
     results: list[ValidationResult] = Field(default_factory=list)
     task_found: bool = False          # 任务文件是否存在 (CLI 退出码 7 判定)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     # ------------------------------------------------------------------ 汇总
 

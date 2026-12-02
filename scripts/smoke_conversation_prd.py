@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from ai_factory_os.services.conversation import understanding as U  # noqa: E402
+from ai_factory_os.services.conversation import understanding as U
 
 ENV = {"PYTHONPATH": f"{ROOT}:{ROOT / 'src'}", "PATH": "/usr/bin:/bin:/usr/local/bin"}
 

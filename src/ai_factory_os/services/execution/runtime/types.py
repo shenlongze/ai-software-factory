@@ -13,7 +13,7 @@ input/created_at) 未列 status, 但"创建 pending execution (状态 PENDING)"�
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -29,7 +29,7 @@ class ExecutionStatus(str, Enum):
     FAILED = "FAILED"      # 执行失败 (终态)
 
     @classmethod
-    def parse(cls, value: str) -> "ExecutionStatus":
+    def parse(cls, value: str) -> ExecutionStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, ExecutionStatus):
             return value
@@ -47,7 +47,7 @@ class RuntimeStatus(str, Enum):
     DISABLED = "DISABLED"    # 禁用 (不参与派发)
 
     @classmethod
-    def parse(cls, value: str) -> "RuntimeStatus":
+    def parse(cls, value: str) -> RuntimeStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, RuntimeStatus):
             return value
@@ -87,7 +87,7 @@ class ExecutionRequest(BaseModel):
     runtime_id: str | None = None
     input: dict[str, Any] = Field(default_factory=dict)
     status: ExecutionStatus = ExecutionStatus.PENDING
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod
@@ -119,7 +119,7 @@ class ExecutionResult(BaseModel):
     status: ExecutionStatus = ExecutionStatus.SUCCESS
     output: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod
@@ -162,7 +162,7 @@ class RuntimeInfo(BaseModel):
     type: str = "agent"
     description: str = ""
     status: RuntimeStatus = RuntimeStatus.AVAILABLE
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod

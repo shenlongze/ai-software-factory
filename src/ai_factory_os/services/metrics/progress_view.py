@@ -43,7 +43,7 @@ def table(rows: list[list[Any]], headers: list[str], right_cols: set[int] | None
     right_cols = right_cols or set()
     cols = [max([_w(h)] + [_w(r[i]) for r in rows]) if rows else _w(h)
             for i, h in enumerate(headers)]
-    sep = lambda a, b, c: a + b.join("─" * (x + 2) for x in cols) + c  # noqa: E731
+    sep = lambda a, b, c: a + b.join("─" * (x + 2) for x in cols) + c
     out = [sep("┌", "┬", "┐"),
            "│ " + " │ ".join(_pad(h, cols[i]) for i, h in enumerate(headers)) + " │",
            sep("├", "┼", "┤")]

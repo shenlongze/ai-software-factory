@@ -29,7 +29,8 @@ import — 无环 (ranking.py 单向依赖本模块, 反向不成立)。
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -125,7 +126,7 @@ class LoadedItem:
     - payload: 域特定载荷 (finalize 用; 引擎不解释)。
     """
 
-    __slots__ = ("content_ref", "content", "chars", "keep", "payload")
+    __slots__ = ("chars", "content", "content_ref", "keep", "payload")
 
     def __init__(
         self,

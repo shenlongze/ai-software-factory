@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -40,7 +40,7 @@ class GitContext(BaseModel):
     base_commit: str | None = None
     current_commit: str | None = None
     is_repo: bool = False
-    changes: list["GitChange"] = Field(default_factory=list)
+    changes: list[GitChange] = Field(default_factory=list)
     error: str | None = None  # 查询失败原因 (非 git 目录 / 命令缺失 / ...)
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,7 +64,7 @@ class GitChange(BaseModel):
     deletions: int = 0
     status: str = "modified"  # untracked/added/modified/deleted/renamed/detected
     commits: list[str] = Field(default_factory=list)  # 关联提交哈希 (bind 时回填)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status")
     @classmethod
@@ -89,7 +89,7 @@ class GitCommit(BaseModel):
     branch: str | None = None  # 查询时所在分支 (log 上下文)
     task_id: str | None = None  # 关联任务 (bind 回填, 无 → None 兼容旧 Task)
     author: str = ""
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("hash")
     @classmethod

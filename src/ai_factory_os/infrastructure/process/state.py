@@ -43,7 +43,7 @@ class RuntimeState:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "RuntimeState":
+    def from_dict(cls, data: dict) -> RuntimeState:
         status = data.get("status", "idle")
         if not isinstance(status, str) or status not in STATUSES:
             status = "idle"

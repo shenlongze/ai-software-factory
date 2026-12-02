@@ -14,13 +14,13 @@ Task 与 Git 变更的可追踪关系 (Git 只读 + 审计):
 """
 
 from .client import GitClient
-from .types import GitChange, GitCommit, GitContext
 from .service import GitChangeStore, GitService, GitTaskNotFoundError
+from .types import GitChange, GitCommit, GitContext
 
 __all__ = [
-    "GitClient",
     "GitChange",
     "GitChangeStore",
+    "GitClient",
     "GitCommit",
     "GitContext",
     "GitService",

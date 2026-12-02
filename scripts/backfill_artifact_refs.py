@@ -12,7 +12,7 @@ import argparse
 import json
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -22,7 +22,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     root = Path(args.root)
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     bk = Path.home() / ".factory-backups" / f"artifact-refs-backfill-{ts}"
     touched = skipped = 0
     for pdir in sorted((root / "projects").glob("P-*")):

@@ -33,8 +33,10 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field as dc_field
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from dataclasses import field as dc_field
+from typing import Any
 
 from ai_factory_os.contracts.llm.provider import ProviderRequest
 
@@ -90,7 +92,7 @@ class ProductArtifact:
         return d
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "ProductArtifact":
+    def from_dict(cls, raw: dict[str, Any]) -> ProductArtifact:
         """宽容解析 (LLM 输出): 缺核心字段/空节 → ProductManagerError 响亮
         (不伪造产品分析); 未知字段忽略; 结构经本地校验 (同 CONTRACTS 规则)。"""
         if not isinstance(raw, dict):
@@ -438,7 +440,7 @@ class PMAgent:
     def idea(self) -> str:
         return self._idea
 
-    def set_idea(self, idea: str) -> "PMAgent":
+    def set_idea(self, idea: str) -> PMAgent:
         """绑定/替换默认想法 (executor 复用同一 agent 实例多轮)。"""
         self._idea = (idea or "").strip()
         return self

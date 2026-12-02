@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -54,7 +54,7 @@ class Checkpoint(BaseModel):
     current_step: str | None = None
     agents: dict[str, str] = Field(default_factory=dict)      # {agent_id: AgentStatus}
     executions: dict[str, str] = Field(default_factory=dict)  # {execution_id: ExecutionStatus}
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id", "task_id")
     @classmethod

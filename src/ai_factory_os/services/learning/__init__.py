@@ -43,6 +43,7 @@ from .decision import (
     normalize_weights,
     score_option,
 )
+from .evaluate import TaskEvaluator
 from .events import (
     record_decision_analysis_completed,
     record_decision_analysis_started,
@@ -67,37 +68,6 @@ from .experience import (
     aggregate_records,
     matches_experience,
 )
-from .evaluate import TaskEvaluator
-from .types import (
-    DEFAULT_HALF_LIFE_DAYS,
-    ApprovalBinding,
-    Candidate,
-    CandidateEvaluation,
-    CandidateType,
-    Decision,
-    DecisionAnalysis,
-    DecisionContext,
-    DecisionOption,
-    DecisionResult,
-    DecisionStatus,
-    Evidence,
-    EvidenceSource,
-    ExperienceAggregation,
-    ExperienceAnalysis,
-    ExperienceDomain,
-    ExperienceRecord,
-    ExperienceResult,
-    Recommendation,
-    RecommendationContext,
-    RecommendationResult,
-    ReasoningDirection,
-    ReasoningItem,
-    RiskAssessment,
-    RiskLevel,
-    TaskEvaluation,
-    TaskRequirement,
-    decay_freshness,
-)
 from .recommend import (
     CRITICAL_FACTOR_THRESHOLD,
     DEFAULT_WEIGHTS,
@@ -119,6 +89,36 @@ from .store import (
     ExperienceStore,
     IntelligenceStoreError,
     RecommendationStore,
+)
+from .types import (
+    DEFAULT_HALF_LIFE_DAYS,
+    ApprovalBinding,
+    Candidate,
+    CandidateEvaluation,
+    CandidateType,
+    Decision,
+    DecisionAnalysis,
+    DecisionContext,
+    DecisionOption,
+    DecisionResult,
+    DecisionStatus,
+    Evidence,
+    EvidenceSource,
+    ExperienceAggregation,
+    ExperienceAnalysis,
+    ExperienceDomain,
+    ExperienceRecord,
+    ExperienceResult,
+    ReasoningDirection,
+    ReasoningItem,
+    Recommendation,
+    RecommendationContext,
+    RecommendationResult,
+    RiskAssessment,
+    RiskLevel,
+    TaskEvaluation,
+    TaskRequirement,
+    decay_freshness,
 )
 
 __all__ = [

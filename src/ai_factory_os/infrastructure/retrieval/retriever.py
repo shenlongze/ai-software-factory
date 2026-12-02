@@ -7,7 +7,7 @@ ExternalRAGRetriever 未来扩展点 (RetrievalSource.EXTERNAL_RAG)。
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from .types import RetrievalCandidate, RetrievalRequest, RetrievalSource
 
@@ -16,7 +16,7 @@ from .types import RetrievalCandidate, RetrievalRequest, RetrievalSource
 class Retriever(Protocol):
     """检索器协议: retrieve(request) -> list[RetrievalCandidate]。"""
 
-    def retrieve(self, request: RetrievalRequest) -> List[RetrievalCandidate]:
+    def retrieve(self, request: RetrievalRequest) -> list[RetrievalCandidate]:
         ...
 
 
@@ -36,7 +36,7 @@ class ExperienceRetriever:
 
     source_type = RetrievalSource.EXPERIENCE
 
-    def __init__(self, memory_store: Any = None, records: Optional[List[Any]] = None) -> None:
+    def __init__(self, memory_store: Any = None, records: list[Any] | None = None) -> None:
         self.memory_store = memory_store
         self._records = records
 
@@ -47,12 +47,12 @@ class ExperienceRetriever:
             return []
         return self.memory_store.records() if hasattr(self.memory_store, "records") else []
 
-    def retrieve(self, request: RetrievalRequest) -> List[RetrievalCandidate]:
+    def retrieve(self, request: RetrievalRequest) -> list[RetrievalCandidate]:
         try:
             records = self._records_source()
         except Exception:  # noqa: BLE001 — 失败安全
             return []
-        candidates: List[RetrievalCandidate] = []
+        candidates: list[RetrievalCandidate] = []
         for rec in records:
             # 匹配面: problem + task + context + action (旧检索语义, S10-072 兼容)
             text = ""
@@ -89,14 +89,14 @@ class AuditRetriever:
     def __init__(self, audit_store: Any = None) -> None:
         self.audit_store = audit_store
 
-    def retrieve(self, request: RetrievalRequest) -> List[RetrievalCandidate]:
+    def retrieve(self, request: RetrievalRequest) -> list[RetrievalCandidate]:
         try:
             if self.audit_store is None:
                 return []
             events = self.audit_store.query() if hasattr(self.audit_store, "query") else []
         except Exception:  # noqa: BLE001 — 失败安全
             return []
-        candidates: List[RetrievalCandidate] = []
+        candidates: list[RetrievalCandidate] = []
         for ev in events:
             text = f"{getattr(ev, 'event_type', '')} {getattr(ev, 'decision_reason', '')}"
             if not _match(request.query, text):
@@ -119,7 +119,7 @@ class ProjectRetriever:
     def __init__(self, workspace: Any = None) -> None:
         self.workspace = workspace
 
-    def retrieve(self, request: RetrievalRequest) -> List[RetrievalCandidate]:
+    def retrieve(self, request: RetrievalRequest) -> list[RetrievalCandidate]:
         if self.workspace is None:
             return []
         import json
@@ -127,7 +127,7 @@ class ProjectRetriever:
         projects_dir = Path(self.workspace) / "projects"
         if not projects_dir.is_dir():
             return []
-        candidates: List[RetrievalCandidate] = []
+        candidates: list[RetrievalCandidate] = []
         try:
             for pd in sorted(projects_dir.iterdir()):
                 if not pd.is_dir():

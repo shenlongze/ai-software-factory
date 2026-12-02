@@ -22,9 +22,10 @@ import json
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 #: 默认 Budget (冻结)
 DEFAULT_BUDGET = {
@@ -41,7 +42,7 @@ MEMORY_PLUGINS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {}
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _file(root: Path | str, name: str) -> Path:
@@ -196,7 +197,12 @@ def _init_local_memory(root: Path | str) -> None:
     """
     plugin = LocalMemoryPlugin(root)
     register_memory_plugin("memory.local", plugin.handle)
-    from ai_factory_os.infrastructure.plugins.kernel import bootstrap, get_plugin, register_plugin, plugin_status
+    from ai_factory_os.infrastructure.plugins.kernel import (
+        bootstrap,
+        get_plugin,
+        plugin_status,
+        register_plugin,
+    )
     bootstrap(root)
     if get_plugin(root, "memory.local") is None:
         try:

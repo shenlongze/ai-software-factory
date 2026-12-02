@@ -28,7 +28,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +38,13 @@ from ai_factory_os.contracts.resource import Capability, Match, ProviderType, Re
 from ai_factory_os.contracts.work import TaskNode
 from ai_factory_os.core.scheduler.ports import Ports
 
-
 # ------------------------------------------------------------------ ① Clock
 
 class SystemClock:
     """ClockPort —— 系统时间（UTC ISO8601）。注入以便判定可复现。"""
 
     def now_iso(self) -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z"
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z"
 
 
 # ------------------------------------------------------------------ ② Work
@@ -380,11 +379,14 @@ class StoreExecution:
     本类作为 `wire_scheduler` 的**默认执行端口**。
     """
 
-    def __init__(self, root: Path | str, *, plan_id: str = "") -> None:
+    def __init__(self, root: Path | str, *, plan_id: str = "", project_id: str = "") -> None:
         from ai_factory_os.services.execution.runtime.store import open_runtime_store
 
         self._root = Path(root)
         self._plan_id = plan_id
+        # ★ 2026-11-21: project_id 必须进来 —— 读写树要锁定项目内那一份
+        #   （不传 ⇒ load_tree 走全局搜索, 与回写可能不是同一份, 见 _project_dir 自述）
+        self._project_id = project_id
         self._store = open_runtime_store(root)
 
     def active_for(self, node_id: str) -> Any:
@@ -521,7 +523,8 @@ class StoreExecution:
                member_id: str, identity_id: str) -> Any:
         """建一个 PENDING 执行请求（**不**真跑 —— 跑是 drive 的事, 与 ADR-0006 决策 2 一致）。"""
         from ai_factory_os.services.execution.runtime.types import (
-            ExecutionRequest, ExecutionStatus,
+            ExecutionRequest,
+            ExecutionStatus,
         )
 
         eid = self._store.next_execution_id(prefix="EXR-")
@@ -557,10 +560,40 @@ class StoreExecution:
                 # ★ 2026-09-21（多公司/多部门落到执行）: 归属进请求（审计/执行体都能看到）
                 "company_id": _scope[0],
                 "department_id": _scope[1],
+                # ★ 2026-11-21（执行体在错目录里干活）: 项目仓库路径**结构化**下沉到请求,
+                #   适配器据此设子进程 cwd。原来只写在 instruction 文本里 ⇒ 适配器拿不到
+                #   （它只读 input 键）, 子进程继承调度器当前目录 ⇒ 产物落到仓库外 ✗
+                "project_dir": self._project_dir(node_id),
             },
         )
         self._store.save_execution(req)
         return req
+
+    def _project_dir(self, node_id: str) -> str:
+        """该项目仓库的绝对路径（读 org 项目库的 repo_path; 取不到 ⇒ ""）。
+
+        为什么要单独取: 执行体必须在**项目仓库**里干活。取不到就空 ⇒ 适配器退回继承
+        当前目录（老行为）, 不编路径 ✓
+        """
+        try:
+            import json as _json
+
+            from ai_factory_os.services.work import decomposition as _D
+
+            _proj = str((_D.load_tree(self._root, self._plan_id, self._project_id) or {})
+                        .get("project_id") or "")
+            if not _proj:
+                return ""
+            data = _json.loads((self._root / "org" / "projects.json").read_text(encoding="utf-8"))
+            rows = data.get("projects") if isinstance(data, dict) else data
+            if isinstance(rows, dict):
+                return str((rows.get(_proj) or {}).get("repo_path") or "")
+            if isinstance(rows, list):
+                return next((str(r.get("repo_path") or "") for r in rows
+                             if isinstance(r, dict) and str(r.get("id")) == _proj), "")
+        except Exception:  # noqa: BLE001 — 取不到 ⇒ 空（适配器退回老行为, 不编）
+            return ""
+        return ""
 
 
 def workflow_engine(root: Path | str) -> Any:
@@ -609,5 +642,5 @@ def wire_scheduler(
         # ★ 2026-09-19（第 1 刀收尾）: 用真实执行端口（创建 PENDING 请求）——
         #   原为 NullExecution（刀1 占位, create 响亮抛错）⇒ run --plan 一个执行都建不出来。
         #   NullExecution 保留（诚实占位, 别的场景仍可用）。
-        execution=StoreExecution(root, plan_id=plan_id),
+        execution=StoreExecution(root, plan_id=plan_id, project_id=project_id),
     )

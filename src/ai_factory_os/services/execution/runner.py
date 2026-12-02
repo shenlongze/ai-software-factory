@@ -27,11 +27,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from workflows.engine import WorkflowEngine, WorkflowEngineError
+
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.types import Event, EventType
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult, ExecutionStatus
 from ai_factory_os.services.execution.runtime.store import RuntimeStore
-from workflows.engine import WorkflowEngine, WorkflowEngineError
+from ai_factory_os.services.execution.runtime.types import (
+    ExecutionRequest,
+    ExecutionResult,
+    ExecutionStatus,
+)
 
 from .dispatcher import (
     ExecutionDispatcher,

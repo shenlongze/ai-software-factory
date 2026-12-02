@@ -12,14 +12,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.types import Event, EventType
 
-from .types import Agent, AgentStatus, Skill
 from .store import AgentStore, SkillStore
+from .types import Agent, AgentStatus, Skill
 
 
 class AgentRegistryError(Exception):
@@ -66,7 +66,7 @@ class AgentRegistry:
         old = self.get(agent.id)
         if old is None:
             raise AgentNotFoundError(f"agent not found: {agent.id}")
-        agent.updated_at = datetime.now(timezone.utc)
+        agent.updated_at = datetime.now(UTC)
         self._store.save(agent)
         ev = self._emit(
             EventType.AGENT_UPDATED, agent, "update agent",
@@ -101,7 +101,7 @@ class AgentRegistry:
         if agent is None:
             raise AgentNotFoundError(f"agent not found: {agent_id}")
         agent.status = want
-        agent.updated_at = datetime.now(timezone.utc)
+        agent.updated_at = datetime.now(UTC)
         self._store.save(agent)
         return agent
 

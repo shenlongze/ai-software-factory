@@ -24,13 +24,14 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from ai_factory_os.services.conversation import understanding as U
+from ai_factory_os.services.conversation import formalization as _FORM
 from ai_factory_os.services.conversation import interpreter as _INTERP
 from ai_factory_os.services.conversation import proposal as _PROP
-from ai_factory_os.services.conversation import formalization as _FORM
+from ai_factory_os.services.conversation import understanding as U
 
 
 def register(sub: Any, json_opt: Callable[[Any], None]) -> None:
@@ -141,7 +142,7 @@ def _locate(root: Path, args: Any) -> dict[str, Any]:
                        #   （只有 messages_count/fact_count…）⇒ 用它取"归属"恒为空 ⇒
                        #   不显式传 --project 时定位结果"归属=（未指定）"（实测）。
                        #   这里从【原始会话】取绑定（同 conversation.py 别处对 _load_conv 的用法）。
-                       or (U._load_conv(root, cid) or {}).get("project_id")  # noqa: SLF001
+                       or (U._load_conv(root, cid) or {}).get("project_id")
                        or conv.get("project_id") or ""),
         proposer=str(getattr(args, "proposer", "") or conv.get("created_by") or ""),
         intent=str(getattr(args, "intent", "") or ""),
@@ -279,7 +280,7 @@ def _project_dir(root: Any, cid: str) -> Path | None:
         import json
 
         # ★ 用 _load_conv（原始文档）—— `get_conversation` 返回的是**投影**, 不含 project_id。
-        doc = U._load_conv(root, cid) or {}                    # noqa: SLF001 — 同包内部读取
+        doc = U._load_conv(root, cid) or {}
         pid = str(doc.get("project_id") or "").strip()          # 防御: 外部传入值可能带空白
         if not pid:
             return None
@@ -354,7 +355,7 @@ def _understand(root: Path, args: Any) -> dict[str, Any]:
     try:
         from ai_factory_os.services.conversation.project_memory import MemoryStore
 
-        _pm_pid = str((U._load_conv(root, cid) or {}).get("project_id") or "").strip()  # noqa: SLF001
+        _pm_pid = str((U._load_conv(root, cid) or {}).get("project_id") or "").strip()
         if _pm_pid:
             _pm = MemoryStore.load(str(root), _pm_pid)
             _blk = _pm.inject_block(n=4, query=text)

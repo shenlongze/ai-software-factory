@@ -30,14 +30,17 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from providers.types import ProviderRequest, ProviderResponse, TaskRequirement
+from providers.usage import ProviderUsage
 from pydantic import BaseModel, Field, field_validator
 
 from ai_factory_os.infrastructure.events.types import parse_timestamp
-
-from providers.types import ProviderRequest, ProviderResponse, TaskRequirement  # noqa: F401  (复用 Phase 8 I/O 契约)
-from providers.usage import ProviderUsage  # noqa: F401  (经验积累计量, 失败安全)
+from ai_factory_os.infrastructure.llm.providers.router import (
+    TaskTypeState,
+    resolve_task_type,
+)
 
 from .events import (
     record_approval_experience_recorded,
@@ -47,11 +50,8 @@ from .events import (
     record_generation_started,
 )
 from .experience import ApprovalExperience, ExperienceStore, GenerationExperience
-from .types import ApprovalRequest, Artifact, ProductIdea, _now
 from .service import ProductError, ProductService
-
-if TYPE_CHECKING:  # 类型标注专用 (运行时惰性 — 删除 providers 不影响模块加载)
-    pass  # pragma: no cover
+from .types import ApprovalRequest, Artifact, ProductIdea, _now
 
 #: 生成类型 → 生成需求模板 (领域映射, 非 Provider 硬编码):
 #: task_type = TaskRequirement.task_type (与 runtime_preferences.<task_type> 键同构);
@@ -81,10 +81,33 @@ GENERATION_TYPES: dict[str, dict[str, Any]] = {
 
 class ProductGenerationError(ProductError):
     """生成业务错误 (无 Provider/无 Adapter/无效类型/生成失败; CLI 映射 → 退出码 1)。"""
-
-
 class ProductGenerationNoProviderError(ProductGenerationError):
     """无 Provider 可用 (CostAwareSelector 推荐为空 — 配置缺口, 明确错误不静默)。"""
+
+
+class ProductGenerationContractError(ProductGenerationError):
+    """★ 2026-11-22（F4-② 阶段 C）: 能力契约冲突阻断正式执行。
+
+    用于 `task_type` 的能力要求引用了**词表外能力**（如
+    `research → analysis`）的情形。诊断阶段可以继续（候选仍可看），
+    但**执行阶段必须失败关闭** —— 明确声明的能力要求无法解释时，
+    静默降级成"通用任务"等于伪造"能力已满足"。
+
+    属性暴露冲突细节，便于 CLI/API 给出可操作错误与台账定位。
+    """
+
+    def __init__(self, *, task_type: str, illegal_capabilities: list[str],
+                 reason: str, artifact_type: str = "") -> None:
+        self.task_type = task_type
+        self.illegal_capabilities = list(illegal_capabilities)
+        self.reason = reason
+        self.artifact_type = artifact_type
+        self.error_kind = "INVALID_CAPABILITY_MAPPING"
+        super().__init__(
+            f"能力契约冲突，拒绝执行: task_type={task_type!r} "
+            f"artifact_type={artifact_type!r} "
+            f"非法能力={self.illegal_capabilities or '(见 reason)'} —— {reason}"
+        )
 
 
 def _is_utc_timestamp(value: str) -> bool:
@@ -216,6 +239,7 @@ class ProductGenerator:
         usage_store: Any = None,
         experience_store: ExperienceStore | None = None,
         agent_id: str | None = None,
+        router_decision: Any = None,
     ) -> None:
         self._service = service
         self._logger = logger
@@ -224,6 +248,9 @@ class ProductGenerator:
         self._usage_store = usage_store
         self._experience_store = experience_store
         self._agent_id = agent_id
+        #: ★ 2026-11-22（F1）: 统一路由决策（RouteDecision）。非 None 时**优先于** selector，
+        #:   且 model 直接取决策的 model_id —— 不用 DEFAULT_MODEL 兜底。
+        self._router_decision = router_decision
 
     @property
     def service(self) -> ProductService:
@@ -274,6 +301,23 @@ class ProductGenerator:
         source_artifact = self._service.get_artifact_by_idea(idea_id)
         source_id = source_artifact.id if source_artifact is not None else idea.id
 
+        # ★ 2026-11-22（F4-② 阶段 C）: 非法能力映射 ⇒ **正式执行失败关闭**。
+        #   原来只在 RouteDecision.reason 里记一句就继续跑（诊断可以，执行不行）：
+        #   明确声明的能力要求无法解释时静默降级 = 伪造"能力已满足"✗
+        #   这里在**业务执行入口**拦截，且对 provider 无关地生效（所有 CLI/API 入口共用 generate）。
+        _tt = resolve_task_type(template.get("task_type"))
+        if _tt.state is TaskTypeState.INVALID_CAPABILITY_MAPPING:
+            self._fail(
+                artifact_type, source_id, idea_id=idea.id, provider_id=provider_id,
+                error=f"非法能力映射阻断执行: {_tt.reason}",
+            )
+            raise ProductGenerationContractError(
+                task_type=_tt.task_type or "",
+                illegal_capabilities=list(_tt.capabilities),
+                reason=_tt.reason,
+                artifact_type=artifact_type,
+            )
+
         requirement = TaskRequirement(
             task_type=template["task_type"],
             required_capabilities=list(template["capabilities"]),
@@ -294,12 +338,20 @@ class ProductGenerator:
         self._record_provider_execution_started(selected_id)
 
         request = ProviderRequest(
+            # ★ 2026-11-22（F1-②）: provider_id 必须显式带上 —— Adapter 用它转发
+            #   `--provider` 给 hermes CLI（原来未设置 ⇒ adapter 无从得知目标 Provider）
+            provider_id=selected_id,
+            # ★ 2026-11-22（F1）: model 来自路由决策（或 selector 的兼容路径），
+            #   **不得**让它落到 Adapter 的 DEFAULT_MODEL。
+            model=self._model_for(selected_id, recommendation),
             prompt=self._build_prompt(artifact_type, idea),
             metadata={
                 "artifact_type": artifact_type,
                 "idea_id": idea.id,
                 "source_artifact_id": source_id,
                 "generation": "product-generator",
+                "decision_id": str(getattr(recommendation, "decision_id", "") or ""),
+                "routing_policy": str(getattr(recommendation, "routing_policy", "") or ""),
             },
         )
         started = time.monotonic()
@@ -349,8 +401,7 @@ class ProductGenerator:
         self._record_provider_execution_completed(selected_id, response)
         self._record_usage(
             selected_id, response, success=True, error=None,
-            estimated_cost=recommendation.estimated_cost
-            if recommendation is not None else None,
+            estimated_cost=getattr(recommendation, "estimated_cost", None),
             latency_ms=latency_ms,
         )
 
@@ -493,20 +544,38 @@ class ProductGenerator:
         requirement: TaskRequirement,
         explicit: str | None,
     ) -> tuple[str, Any]:
-        """Provider 选择 (禁硬编码): 经注入 CostAwareSelector.recommend。
+        """Provider + Model 选择。
 
-        未装配 selector → 无 Provider 智能 (配置缺口, 明确错误); 推荐为空 →
-        无能力匹配候选 (同样明确错误); 显式 --provider 未注册/禁用由 selector
-        explicit 层抛 ProviderNotFoundError → 包装为 ProductGenerationError。
+        ★ 2026-11-22（F1）: **优先用注入的统一路由决策**（`self._router_decision`）。
+          CostAwareSelector 不再承担业务执行决策（它只给 Provider，从不给 Model，
+          Model 最终落到 `DEFAULT_MODEL="hermes-default"` ✗）。
+          保留 selector 作为**未装配路由时**的兼容回退（不删历史实现）。
+
+        Raises:
+            ProductGenerationNoProviderError: 无可用 Provider（明确错误不静默）。
+            ProductGenerationError: 显式 Provider 非法等。
         """
+        # ① 统一路由决策（首选）
+        _d = getattr(self, "_router_decision", None)
+        if _d is not None:
+            if not getattr(_d, "model_id", None):
+                self._fail(
+                    artifact_type, source_id, idea_id=idea.id,
+                    provider_id=getattr(_d, "provider_id", None),
+                    error="router decision has no model_id (不得用 DEFAULT_MODEL 兜底)",
+                )
+                raise ProductGenerationNoProviderError(
+                    f"no model in router decision for artifact type {artifact_type!r}")
+            return _d.provider_id, _d
+
+        # ② 兼容回退：CostAwareSelector（无路由装配时；不参与新业务路径）
         if self._selector is None:
             self._fail(
                 artifact_type, source_id, idea_id=idea.id, provider_id=explicit,
-                error="provider intelligence not configured (CostAwareSelector unavailable)",
+                error="provider intelligence not configured (no router, no CostAwareSelector)",
             )
             raise ProductGenerationNoProviderError(
-                "no provider available: provider intelligence not configured "
-                "(CostAwareSelector unavailable)"
+                "no provider available: provider intelligence not configured"
             )
         try:
             recommendation = self._selector.recommend(requirement, explicit=explicit)
@@ -527,6 +596,20 @@ class ProductGenerator:
                 "(no capability match; check provider capability profiles)"
             )
         return recommendation.provider_id, recommendation
+
+    def _model_for(self, provider_id: str, recommendation: Any) -> str | None:
+        """取本次生成要用的模型（**绝不用 DEFAULT_MODEL 兜底**）。
+
+        ① 路由决策的 model_id（首选，F1 收敛后唯一来源）
+        ② 兼容：CostAwareSelector 的 Recommendation 里没有 model 字段 ⇒ None
+           （此时 `ProviderRequest.model=None` 会让 Adapter 用 DEFAULT_MODEL ——
+            这是**旧路径遗留**，已在台账登记，新路径不经过这里）
+        """
+        _d = getattr(self, "_router_decision", None)
+        if _d is not None:
+            return str(getattr(_d, "model_id", "") or "") or None
+        mid = getattr(recommendation, "model_id", None)
+        return str(mid) if mid else None
 
     def _record_provider_selected(self, provider_id: str, recommendation: Any) -> None:
         if self._logger is None:

@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -27,7 +27,7 @@ class CatalogStatus(str, Enum):
     DEPRECATED = "DEPRECATED"  # 已弃用 (仅保留描述, 不建议新建实例)
 
     @classmethod
-    def parse(cls, value: str) -> "CatalogStatus":
+    def parse(cls, value: str) -> CatalogStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, CatalogStatus):
             return value
@@ -78,7 +78,7 @@ class RuntimeDefinition(BaseModel):
     version: str = "1.0.0"
     status: CatalogStatus = CatalogStatus.ACTIVE
     metadata: dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod

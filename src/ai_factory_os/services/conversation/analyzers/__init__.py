@@ -8,27 +8,29 @@
 
 from .artifact_detector import (
     ARTIFACT_DETECTORS,
-    ArtifactDetector,
-    ArtifactDetectorDef,
     BUILD_MANIFESTS,
-    DOCUMENT_KEYS as ARTIFACT_DOCUMENT_KEYS,
     HIDDEN_DIRS,
     SOURCE_EXTENSIONS,
+    ArtifactDetector,
+    ArtifactDetectorDef,
     collect_files,
+)
+from .artifact_detector import (
+    DOCUMENT_KEYS as ARTIFACT_DOCUMENT_KEYS,
 )
 from .document_analyzer import DOCUMENT_KEYS, DocumentAnalyzer
 from .project_analyzer import ProjectAnalyzer
 
 __all__ = [
     "ARTIFACT_DETECTORS",
-    "ArtifactDetector",
-    "ArtifactDetectorDef",
+    "ARTIFACT_DOCUMENT_KEYS",
     "BUILD_MANIFESTS",
     "DOCUMENT_KEYS",
-    "DocumentAnalyzer",
     "HIDDEN_DIRS",
-    "ProjectAnalyzer",
     "SOURCE_EXTENSIONS",
+    "ArtifactDetector",
+    "ArtifactDetectorDef",
+    "DocumentAnalyzer",
+    "ProjectAnalyzer",
     "collect_files",
-    "ARTIFACT_DOCUMENT_KEYS",
 ]

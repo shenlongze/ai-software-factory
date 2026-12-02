@@ -1,20 +1,23 @@
 """AI Factory OS — Foundation 领域服务。
 
-本包承载**安装与基础生命周期**相关的只读诊断能力（F-1 Doctor）。
+本包承载**安装、基础生命周期与发布管理**能力。
+
+## 能力矩阵
+
+| 能力 | 阶段 | 模块 |
+|---|---|---|
+| Diagnose（诊断） | F-1 ✅ | `diagnose.py` |
+| Repair（修复） | F-2 ✅ | `repair.py` |
+| Uninstall（卸载） | F-3 ✅ | `uninstall.py` |
+| Lifecycle（启停） | F-4 ✅ | `lifecycle.py` |
+| Release（发布清单） | P1 / T-03 ✅ | `release.py` |
 
 ## 边界
 
-只做 Diagnose（诊断），不含修复：
-
-| 能力 | 状态 |
-|---|---|
-| Diagnose | ✅ 本包 `diagnose.py` |
-| Repair | ❌ 未实现（必须独立命令 + 白名单 + 备份） |
-| Reset | ❌ 未实现（删除数据，需强授权） |
-| Uninstall | ❌ 未实现 |
-
 ★ Doctor 绝不能偷偷变成 Repair：所有检查函数都是只读的，
 发现问题只返回 `remediation` 建议，由用户决定是否执行。
+
+★ ReleaseService 只**读取与校验**：不下载、不安装、不验签（R2 未裁决）。
 """
 
 from __future__ import annotations
@@ -30,6 +33,15 @@ from .diagnose import (
     exit_code,
     summarize,
 )
+from .release_manifest import (
+    FetchResult,
+    GitHubReleaseSource,
+    LocalDirSource,
+    ReleaseService,
+    ReleaseSource,
+    VerifyResult,
+    find_artifact_path,
+)
 
 __all__ = [
     "FAIL",
@@ -41,4 +53,12 @@ __all__ = [
     "Doctor",
     "exit_code",
     "summarize",
+    # ---- Foundation P1 / T-03: Release Manifest ----
+    "FetchResult",
+    "GitHubReleaseSource",
+    "LocalDirSource",
+    "ReleaseService",
+    "ReleaseSource",
+    "VerifyResult",
+    "find_artifact_path",
 ]

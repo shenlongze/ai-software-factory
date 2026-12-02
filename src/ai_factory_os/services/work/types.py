@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -26,7 +26,7 @@ class TaskStatus(str, Enum):
     DONE = "DONE"
 
     @classmethod
-    def parse(cls, value: str) -> "TaskStatus":
+    def parse(cls, value: str) -> TaskStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError (CLI 转用法错误退出码 2)。"""
         if isinstance(value, TaskStatus):
             return value
@@ -47,8 +47,8 @@ class Task(BaseModel):
     status: TaskStatus = TaskStatus.BACKLOG
     owner: str | None = None
     workflow: str | None = "feature-delivery"
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status", mode="before")
     @classmethod

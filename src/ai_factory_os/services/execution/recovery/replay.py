@@ -25,11 +25,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ai_factory_os.plugins.agents.types import AgentStatus
 from assignment.types import AssignmentStatus
-from ai_factory_os.infrastructure.events.types import Event, EventType
-from ai_factory_os.services.execution.runtime.types import ExecutionStatus
 from workflows.types import StepStatus, WorkflowStatus
+
+from ai_factory_os.infrastructure.events.types import Event, EventType
+from ai_factory_os.plugins.agents.types import AgentStatus
+from ai_factory_os.services.execution.runtime.types import ExecutionStatus
 
 
 @dataclass
@@ -75,8 +76,7 @@ class EventReplay:
 
     def feed(self, event: Event) -> None:
         """回放单条事件 (seq 单调递增, 更新 last_seq 锚点)。"""
-        if event.seq > self._state.last_seq:
-            self._state.last_seq = event.seq
+        self._state.last_seq = max(self._state.last_seq, event.seq)
         handler = _HANDLERS.get(event.type)
         if handler is not None:
             handler(self._state, event.payload)
@@ -84,7 +84,7 @@ class EventReplay:
     # ------------------------------------------------------------------ 便捷
 
     @staticmethod
-    def from_store(event_store: Any, task_id: str) -> "EventReplay":
+    def from_store(event_store: Any, task_id: str) -> EventReplay:
         """从 EventStore 按任务加载事件链并回放 (EventStore.by_task 按 seq 升序)。"""
         return EventReplay(event_store.by_task(task_id))
 

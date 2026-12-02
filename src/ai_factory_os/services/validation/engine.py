@@ -18,12 +18,12 @@ from typing import Any
 
 from ai_factory_os.infrastructure.events.logger import EventLogger
 from ai_factory_os.infrastructure.events.types import EventType
-from ai_factory_os.services.work.types import TaskStatus
 from ai_factory_os.services.work.store import TaskStore
+from ai_factory_os.services.work.types import TaskStatus
 
 from . import rules
-from .types import ValidationResult, ValidationStatus
 from .reports import ValidationReport, render_checks
+from .types import ValidationResult, ValidationStatus
 
 # 验证事件流: started → rule.started → rule.completed → completed; 失败追加 failed
 _RULE_ORDER = (

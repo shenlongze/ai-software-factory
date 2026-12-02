@@ -5,19 +5,19 @@ ReplayedState / RecoveryService (及异常 TaskNotFoundError / RecoveryError)。
 """
 
 from .checkpoint import CheckpointStore, CorruptCheckpointError
-from .types import Checkpoint, RecoveryResult
 from .replay import EventReplay, ReplayedState
 from .service import RecoveryError, RecoveryService, RecoveryStateError, TaskNotFoundError
+from .types import Checkpoint, RecoveryResult
 
 __all__ = [
     "Checkpoint",
-    "RecoveryResult",
     "CheckpointStore",
     "CorruptCheckpointError",
     "EventReplay",
-    "ReplayedState",
-    "RecoveryService",
     "RecoveryError",
+    "RecoveryResult",
+    "RecoveryService",
     "RecoveryStateError",
+    "ReplayedState",
     "TaskNotFoundError",
 ]

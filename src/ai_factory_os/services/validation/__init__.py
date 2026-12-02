@@ -4,14 +4,16 @@
 """
 
 from .engine import ValidationEngine
-from .types import ValidationResult, ValidationStatus
 from .reports import ValidationReport
+from .types import ValidationResult, ValidationStatus
 
-__all__ = ["verify_pytest", "verify_python_syntax", 
+__all__ = [
     "ValidationEngine",
     "ValidationReport",
     "ValidationResult",
     "ValidationStatus",
+    "verify_pytest",
+    "verify_python_syntax",
 ]
 
 # ★ 2026-09-15 归位: 真实验证器（跑 pytest / 语法检查）从 _pending_migration 迁入。

@@ -168,7 +168,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         from .manager import RuntimeManager  # 延迟 (token 写入复用)
 
         mgr = RuntimeManager(root)
-        mgr._write_token()  # noqa: SLF001 — init 预生成 token (600)
+        mgr._write_token()
         save_state(RuntimeState(status="idle", version=__version__), root)
         if use_json:
             print(json.dumps({"root": str(root), "status": "idle", "subdirs": list(SUBDIRS)}))

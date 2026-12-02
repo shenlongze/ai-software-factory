@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -35,7 +35,7 @@ class ValidationResult(BaseModel):
     rule: str                          # 规则名, 如 "task_exists"
     status: ValidationStatus           # 判定结果
     message: str = ""                  # 人类可读详情 (证据/原因)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status", mode="before")
     @classmethod

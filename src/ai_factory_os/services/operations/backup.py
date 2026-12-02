@@ -71,13 +71,13 @@ def create_backup(data_dir: Path | str, backup_dir: Path | str | None = None) ->
                 try:
                     tar.add(f, arcname=f"factory/{rel}")
                     count += 1
-                except OSError:  # noqa: BLE001 — 单文件失败跳过
+                except OSError:
                     continue
     except (OSError, tarfile.TarError) as exc:
         # 失败 → 删除半成品, 不留下损坏备份
         try:
             out.unlink(missing_ok=True)
-        except OSError:  # noqa: BLE001
+        except OSError:
             pass
         return {"ok": False, "error": f"备份失败: {exc}"}
     size = out.stat().st_size if out.is_file() else 0
@@ -93,7 +93,7 @@ def list_backups(backup_dir: Path | str | None = None) -> list[dict[str, Any]]:
     for f in sorted(bdir.glob("factory-*.tar.gz"), reverse=True):
         try:
             st = f.stat()
-        except OSError:  # noqa: BLE001
+        except OSError:
             continue
         out.append({"file": str(f), "name": f.name, "size": st.st_size, "mtime": st.st_mtime})
     return out
@@ -139,7 +139,7 @@ def restore_backup(data_dir: Path | str, backup_file: Path | str) -> dict[str, A
             try:
                 target.write_bytes(f.read_bytes())
                 restored += 1
-            except OSError:  # noqa: BLE001
+            except OSError:
                 continue
         return {"ok": True, "restored": restored, "file": bf.name}
     except (OSError, tarfile.TarError) as exc:

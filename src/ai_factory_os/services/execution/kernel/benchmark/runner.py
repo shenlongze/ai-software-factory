@@ -49,10 +49,17 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ai_factory_os.plugins.agents.developer import DeveloperAgent, DeveloperError, FailureReason, classify_failure
 from ai_factory_os.infrastructure.llm.provider import ProviderConfigChecker, ProviderInterface
+from ai_factory_os.plugins.agents.developer import (
+    DeveloperAgent,
+    DeveloperError,
+    FailureReason,
+    classify_failure,
+)
+
 from ..sandbox import Sandbox
 from . import verifiers as benchmark_verifiers
+from .samples import ALL_SAMPLES
 from .types import (
     BenchmarkReport,
     BenchmarkResult,
@@ -61,7 +68,6 @@ from .types import (
     SampleKind,
     SampleStatus,
 )
-from .samples import ALL_SAMPLES
 
 #: Bug/Feature 样本的项目源目录 (只读输入; 沙箱副本创建后原项目零接触)。
 #: 可用环境变量 BENCHMARK_MARKPAD_DIR 覆盖 (CI/其他机器)。

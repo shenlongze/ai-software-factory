@@ -36,12 +36,10 @@ import importlib
 import logging
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from . import events as exec_events
-from .candidate import SequentialRunner
+from ai_factory_os.infrastructure.llm.provider import ProviderInterface
 from ai_factory_os.plugins.agents.developer import DeveloperAgent, DeveloperError
-from .experience import ExperienceRecorder
 from ai_factory_os.services.execution.types import (
     AgentInstance,
     Artifact,
@@ -52,21 +50,24 @@ from ai_factory_os.services.execution.types import (
     SandboxSession,
     new_id,
 )
-from ai_factory_os.infrastructure.llm.provider import ProviderInterface
+from ai_factory_os.services.execution.validation import Validation, ValidationResult
+
+from . import events as exec_events
+from .candidate import SequentialRunner
+from .experience import ExperienceRecorder
 from .sandbox import Sandbox
 from .store import ExecStore
-from ai_factory_os.services.execution.validation import Validation, ValidationResult
 
 logger = logging.getLogger("factory.exec.agent_runtime")
 
 #: S10-120 K-4: trace 上下文模块 (factory-console.audit.trace_context — 双名
 #: 解析同 cli.py 模式; 延迟导入; 失败安全: 不可导入 → None → trace_id 保持 ""
 #: 旧行为零变化, 执行链不破坏)。
-_TRACE_CTX: Optional[Any] = None
+_TRACE_CTX: Any | None = None
 _TRACE_CTX_TRIED = False
 
 
-def _trace_module() -> Optional[Any]:
+def _trace_module() -> Any | None:
     """trace_context 模块 (双名解析同 _console_import, 缓存; 失败安全 → None)。
 
     关键: factory_console.audit.trace_context 与 factory-console.audit.trace_context
@@ -84,7 +85,7 @@ def _trace_module() -> Optional[Any]:
 
         _spec = _util.find_spec("factory_console")
         _loc = str(_spec.origin or "") if _spec is not None else ""
-    except (ImportError, ValueError):  # noqa: BLE001 — 失败安全
+    except (ImportError, ValueError):
         _loc = ""
     _is_repo_stub = (
         "factory_console/__init__.py" in _loc.replace("\\", "/")
@@ -99,7 +100,7 @@ def _trace_module() -> Optional[Any]:
         try:
             _TRACE_CTX = importlib.import_module(name)
             return _TRACE_CTX
-        except (ImportError, ModuleNotFoundError):  # noqa: BLE001 — 失败安全
+        except (ImportError, ModuleNotFoundError):
             continue
     return None
 
@@ -198,9 +199,12 @@ class AgentRuntime:
         ranking_enabled: bool = False,
         execution_strategy_enabled: bool = False,
         execution_strategy_runs: int = 3,
+        approval_gate: Any = None,
     ) -> None:
         self._store = store
         self._logger = logger
+        self._approval_gate = approval_gate
+        self._approval_created = ""          # 收尾时建的 pending 审批 id（审计用）
         self._validation_command = validation_command
         self._artifacts_dir = (
             Path(artifacts_dir) if artifacts_dir is not None
@@ -666,6 +670,32 @@ class AgentRuntime:
             self._store.save_result(result)
             for artifact in artifacts:
                 self._store.save_artifact(artifact)
+        # ★ 2026-11-21 修（patch 永远不落地）: 原来 patch 生成后**从不创建审批记录**，
+        #   而 report 里写着 "human review required before apply (execution.approved gate)"
+        #   ⇒ 实测 `execution.approved` 无记录 ⇒ `exec approval approve --id EXS-…` 报
+        #   "审批不存在" ⇒ `apply` 也无从下手 ⇒ patch 永远停在 exec/patches/ 里，
+        #   工作区文件（如 hello.txt）**永远不会出现**。链路名义上有，实际断在中间。
+        #   ⇒ 现在: 有 patch 且装配了审批门 ⇒ 自动建 pending 审批（失败安全，不打断执行）。
+        if self._approval_gate is not None and patch_path:
+            try:
+                _patch_body = ""
+                try:
+                    _patch_body = Path(patch_path).read_text(encoding="utf-8")
+                except OSError:
+                    _patch_body = ""
+                if _patch_body.strip():
+                    _rec = self._approval_gate.request(
+                        request.id,
+                        patch_text=_patch_body,
+                        subject_type="execution",
+                        subject_id=request.id,
+                        artifact_ids=[a.id for a in artifacts],
+                        requested_by=employee_id or "",
+                    )
+                    # 审计留痕: 审批 id 记进事件（ExecutionResult 无 output 字段）
+                    self._approval_created = getattr(_rec, "id", "")
+            except Exception:  # noqa: BLE001 — 审批创建失败不打断执行（审计侧会缺一条）
+                pass
         exec_events.record_execution_completed(self._logger, result=result)
         if self._experience is not None:
             try:

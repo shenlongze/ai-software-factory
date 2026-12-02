@@ -39,8 +39,10 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field as dc_field
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from dataclasses import field as dc_field
+from typing import Any
 
 from ai_factory_os.contracts.llm.provider import ProviderRequest
 
@@ -115,7 +117,7 @@ class UXUIArtifact:
         return {f: getattr(self, f) for f in UXUI_FIELDS}
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "UXUIArtifact":
+    def from_dict(cls, raw: dict[str, Any]) -> UXUIArtifact:
         """宽容解析 (LLM 输出): 缺核心字段/空节 → UXUIDesignerError 响亮
         (不伪造设计产物); 未知字段忽略; 结构经本地校验 (同 CONTRACTS 规则)。"""
         if not isinstance(raw, dict):
@@ -375,6 +377,18 @@ def _is_truncated(x: Any) -> bool:
     return "truncated" in s or "finish_reason=length" in s
 
 
+def _is_timeout(x: Any) -> bool:
+    """判定"请求超时"（与截断区分：超时不是内容问题，是**单次太大**的问题）。
+
+    ★ B1 修复(2026-11-21): 原来只有 `_is_truncated` 一条兜底触发条件 ⇒
+      `openai request failed: timed out` 既不算截断也不算可重试 ⇒ 逐节生成
+      **永远跑不到** ⇒ 慢模型必然整环失败（实测 chain 第⑤步 292s 报 timed out）。
+      超时与截断的正确处置是同一个：**改成逐节小请求**。
+    """
+    s = x.lower() if isinstance(x, str) else str(getattr(x, "error", "") or "").lower()
+    return "timed out" in s or "timeout" in s or "timedout" in s
+
+
 def _build_retry_prompt(original_prompt: str, error: UXUIDesignerError) -> str:
     """契约失败反馈 (生产自愈闭环, S8-005 PM 同模式): 原始 prompt + 校验
     错误明细 + 修正要求 → 重试轮输入。"""
@@ -434,7 +448,7 @@ class UXUIDesignerAgent:
     def product(self) -> dict[str, Any] | None:
         return self._product
 
-    def set_product(self, product: dict[str, Any] | None) -> "UXUIDesignerAgent":
+    def set_product(self, product: dict[str, Any] | None) -> UXUIDesignerAgent:
         """绑定/替换默认 Product Artifact (executor 复用同一 agent 实例)。"""
         self._product = _normalize_product(product)
         return self
@@ -466,9 +480,10 @@ class UXUIDesignerAgent:
                 response = self._provider.generate(
                     ProviderRequest(task_context=prompt, max_tokens=self._max_tokens)
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 # ★ 截断是**抛异常**来的（provider 自述 finish_reason=length）⇒ 逐节兜底
-                if _is_truncated(str(exc)):
+                # ★ B1: 超时同样逐节兜底（单次请求太大 → 拆小就够）—— 见 _is_timeout
+                if _is_truncated(str(exc)) or _is_timeout(str(exc)):
                     sliced = _gen_sections_individually(
                         prompt=prompt, provider=self._provider, max_tokens=self._max_tokens)
                     if sliced:
@@ -476,7 +491,8 @@ class UXUIDesignerAgent:
                 raise
             if not response.ok or not (response.content or "").strip():
                 # ★ 截断 ≠ 失败: 单次太长 ⇒ 逐节生成兜底（实测踩到: 7 节内容两万多字符写不完）
-                if _is_truncated(response):
+                # ★ B1: 超时同法处理（慢模型/大请求 ⇒ 逐节）
+                if _is_truncated(response) or _is_timeout(response):
                     sliced = _gen_sections_individually(
                         prompt=prompt, provider=self._provider, max_tokens=self._max_tokens)
                     if sliced:

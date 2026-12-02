@@ -72,9 +72,8 @@ def record_llm_call(prompt: str, response: str | None, *,
         p = trace_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(rec, ensure_ascii=False) + "\n"
-        with _LOCK:
-            with p.open("a", encoding="utf-8") as f:
-                f.write(line)
+        with _LOCK, p.open("a", encoding="utf-8") as f:
+            f.write(line)
     except Exception:  # noqa: BLE001 — 留痕失败绝不影响主链 ✓
         pass
 

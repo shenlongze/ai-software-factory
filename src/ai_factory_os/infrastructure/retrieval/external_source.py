@@ -27,10 +27,10 @@ from .types import RetrievalSource
 __all__ = [
     "ExternalKnowledgeSource",
     "MockExternalSource",
-    "register_external_source",
-    "get_external_sources",
     "clear_external_sources",
     "configured_external_sources",
+    "get_external_sources",
+    "register_external_source",
 ]
 
 

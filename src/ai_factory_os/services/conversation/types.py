@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -194,7 +194,7 @@ class ProjectUnderstandingReport(BaseModel):
     missing: MissingAnalysis = Field(default_factory=MissingAnalysis)
     next_actions: list[NextAction] = Field(default_factory=list)
     generated_at: str = Field(
-        default_factory=lambda: format_timestamp(datetime.now(timezone.utc))
+        default_factory=lambda: format_timestamp(datetime.now(UTC))
     )
 
     def to_dict(self) -> dict:

@@ -50,22 +50,24 @@ KISS 边界: 本模块只依赖 stdlib + pydantic + 本层 models/experience_ctx
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import Field, field_validator
+
+from ai_factory_os.services.execution.types import _ExecModel, new_id, utcnow
 
 from .capability import capability_snapshot
 from .experience_ctx import (
     FAILURE_CONTEXT_INSUFFICIENT,
     FAILURE_OPERATION,
     FAILURE_TOKEN_OVERFLOW,
-    FAILURE_VALIDATION,
     FAILURE_TYPES,
+    FAILURE_VALIDATION,
 )
-from ai_factory_os.services.execution.types import _ExecModel, new_id, utcnow
 
 #: 成功/失败候选质量分 (0-100; 保守基线: 验证通过 80 / 失败 0 — 诚实不臆造
 #: 精细评分; 精细排名由 T5.3 CandidateEvaluator 5 层确定性评分承担)。
@@ -362,7 +364,7 @@ _RUN_TRANSITIONS: dict[RunStatus, frozenset[RunStatus]] = {
 
 def _now_iso() -> str:
     """统一 UTC 时间戳 (ISO 8601 字符串; 与 experience_ctx 同格式, 排序==时间序)。"""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 class ExecutionRun(_ExecModel):

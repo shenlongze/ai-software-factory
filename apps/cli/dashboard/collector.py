@@ -21,18 +21,19 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from ai_factory_os.plugins.agents.registry import AgentRegistry
-from ai_factory_os.infrastructure.events.types import EventType
-from ai_factory_os.infrastructure.events.store import EventStore
 from metrics.collectors import MetricsCollector
 from metrics.types import AgentUtilizationSummary, FactoryMetrics, RuntimeUsageSummary
 from metrics.workspace import WorkspaceCollector
 from recovery.checkpoint import CheckpointStore
-from ai_factory_os.services.execution.runtime.store import RuntimeStore
+from workflows.store import WorkflowStore
+
+from ai_factory_os.infrastructure.events.store import EventStore
+from ai_factory_os.infrastructure.events.types import EventType
+from ai_factory_os.plugins.agents.registry import AgentRegistry
 from ai_factory_os.services.execution.catalog import RuntimeCatalog
+from ai_factory_os.services.execution.runtime.store import RuntimeStore
 from ai_factory_os.services.execution.store import CatalogStore
 from ai_factory_os.services.work.store import TaskStore
-from workflows.store import WorkflowStore
 
 from .models import (
     AgentSnapshot,
@@ -44,10 +45,10 @@ from .models import (
     GitSnapshot,
     LifecycleSnapshot,
     MetricsSnapshot,
+    ProductSnapshot,
     ProjectSnapshot,
     ProjectsSnapshot,
     ProviderSnapshot,
-    ProductSnapshot,
     RuntimeCatalogSnapshot,
     TaskSnapshot,
     UnderstandingItem,
@@ -589,7 +590,9 @@ class DashboardCollector:
         """
         if not self._include_understanding or not self._understanding_paths:
             return UnderstandingSnapshot()
-        from ai_factory_os.services.conversation.service import UnderstandingService  # 延迟导入: 零 Core 依赖
+        from ai_factory_os.services.conversation.service import (
+            UnderstandingService,  # 延迟导入: 零 Core 依赖
+        )
 
         items: list[UnderstandingItem] = []
         for project_id, path in self._understanding_paths:
@@ -689,8 +692,8 @@ class DashboardCollector:
         """
         try:
             from providers.definitions import DEFAULT_CAPABILITY_PROFILES, DEFAULT_COST_MODELS
-            from providers.types import TaskRequirement
             from providers.selector import CostAwareSelector
+            from providers.types import TaskRequirement
             from providers.usage import stats_by_provider
 
             if self._usage_store is None:

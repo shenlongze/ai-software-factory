@@ -29,9 +29,12 @@ import json
 import os
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from ai_factory_os.plugins.agents.registry import AgentRegistry
+from ai_factory_os.plugins.agents.store import AgentStore
 
 IDENTITY_TYPES: tuple[str, ...] = ("human", "agent")
 IDENTITY_STATUSES: tuple[str, ...] = ("active", "retired")
@@ -39,7 +42,7 @@ IDENTITY_STATUSES: tuple[str, ...] = ("active", "retired")
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def new_identity_id() -> str:
@@ -165,22 +168,47 @@ def project_employee(root: str | Path, employee_id: str) -> dict[str, Any]:
                            company_id=emp.company_id, display_name=emp.name)
 
 
+def _agent_store_for_projection(root: str | Path, agents_file: Any = None) -> AgentStore:
+    """Resolve the Agent domain store used read-only by Identity projection.
+
+    ``agents_file`` is the legacy public parameter.  It accepts an ``AgentStore``
+    (useful for callers that already hold the domain store), the ``agents.json``
+    file path, or the agents directory.  The default is the same location used by
+    ``FactoryContext.open_agent_store()``: ``<root>/agents/agents.json``.
+    """
+    if isinstance(agents_file, AgentStore):
+        return agents_file
+    if agents_file is None or str(agents_file).strip() == "":
+        return AgentStore(Path(root) / "agents")
+    path = Path(agents_file)
+    if path.name == "agents.json":
+        return AgentStore(path.parent)
+    if path.suffix.lower() == ".json":
+        raise ValueError("agents_file 必须指向 AgentStore 的 agents.json")
+    return AgentStore(path)
+
+
 def project_agent(root: str | Path, agent_id: str, *, agents_file: Any = None,
                   company_id: str = "", display_name: str = "") -> dict[str, Any]:
     """AgentEntity/AgentRegistry -> Agent Identity 投影 (读侧; 不改 AgentEntity)。
 
     Agent 当前无 company 绑定 -> company_id 默认可空 (全局/跨公司);
     跨公司 scope 由后续 Role/Workforce assignment 表达。
-    """
-    name = display_name or str(agent_id)
-    try:
-        from .session.agent_registry import AgentRegistry
 
-        entity = AgentRegistry(agents_file=Path(agents_file) if agents_file else None).get(str(agent_id))
-        if entity is not None and not display_name:
-            name = getattr(entity, "name", None) or getattr(entity, "role", None) or name
-    except Exception:  # noqa: BLE001 — registry 不可读时仍按 id 投影 (诚实: profile_ref only)
-        pass
+    行为契约:
+    - Registry/记录不存在: 按 ``agent_id`` 投影 (profile_ref 仍为 ``agent:<id>``)。
+    - Registry 损坏: 抛出 ``CorruptStoreError``，不创建伪造的 Identity。
+    - Import/Registry 读取异常: 原样传播，不再被宽泛 ``except`` 吞掉。
+    """
+    agent_id = str(agent_id or "").strip()
+    if not agent_id:
+        raise ValueError("agent_id 必填")
+
+    name = str(display_name or agent_id)
+    store = _agent_store_for_projection(root, agents_file)
+    entity = AgentRegistry(store).get(agent_id)
+    if entity is not None and not display_name:
+        name = str(entity.name or entity.role or agent_id)
     return ensure_identity(root, identity_type="agent",
                            profile_ref=f"agent:{agent_id}",
                            company_id=company_id, display_name=name)

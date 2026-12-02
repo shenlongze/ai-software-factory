@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ai_factory_os.contracts.governance import is_approved_gate_state
 from ai_factory_os.services.execution.production_run import get_production_run
 from ai_factory_os.services.governance.gates import check_governance  # ★ 已切新地基
 
@@ -53,7 +54,7 @@ TRANSITIONS = {
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _releases_file(root: Path | str) -> Path:
@@ -218,7 +219,12 @@ def execute(root: Path | str, release_id: str, *, actor: str = "release_engineer
     evidence = []
     try:
         # workspace: 从 Artifact payload 或默认 workspace 目录
-        from ai_factory_os.services.organization.artifact_lifecycle import apply_artifact, get_artifact, transition_artifact, approve_artifact
+        from ai_factory_os.services.organization.artifact_lifecycle import (
+            apply_artifact,
+            approve_artifact,
+            get_artifact,
+            transition_artifact,
+        )
 
         ws = Path(root) / "workspace"
         ws.mkdir(parents=True, exist_ok=True)
@@ -246,7 +252,7 @@ def execute(root: Path | str, release_id: str, *, actor: str = "release_engineer
                 for aid_ in rel["approval_ids"]:
                     _rec = _gov.get(aid_)
                     ap_ = _rec.to_dict() if _rec is not None else None
-                    if ap_ and ap_.get("decision") == "APPROVED":
+                    if ap_ and is_approved_gate_state(ap_.get("decision")):
                         gov_approval = {"approval_id": aid_, "state": "APPROVED",
                                         "decided_by": ap_.get("decided_by")}
                         break
@@ -301,8 +307,11 @@ def history(root: Path | str, release_id: str) -> list[dict[str, Any]]:
 
 def _run_verification(root: Path | str, ws: Path, rel: dict[str, Any]) -> tuple[list[dict[str, Any]], bool, str, list[dict[str, Any]]]:
     """Run verification checks with bounded retry. Returns (checks, all_pass, failure_reason, attempts)."""
+    from ai_factory_os.services.validation.retry_policy import (
+        MAX_VERIFICATION_ATTEMPTS,
+        is_retryable_verification,
+    )
     from ai_factory_os.services.validation.verification import verify_pytest, verify_python_syntax
-    from ai_factory_os.services.validation.retry_policy import is_retryable_verification, MAX_VERIFICATION_ATTEMPTS
 
     attempts: list[dict[str, Any]] = list(rel.get("verification_attempts", []))
     checks: list[dict[str, Any]] = []

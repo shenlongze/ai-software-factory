@@ -18,11 +18,11 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 
 from ai_factory_os.services.execution.runtime.adapter import RuntimeAdapter
-from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult
 from ai_factory_os.services.execution.runtime.registry import RuntimeRegistry
+from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionResult
 
 
 class ExecutionDispatcherError(Exception):

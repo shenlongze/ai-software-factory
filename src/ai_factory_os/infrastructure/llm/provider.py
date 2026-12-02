@@ -38,10 +38,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-
 # ★ 2026-09-22: 三个纯契约已归位到 contracts/llm/provider.py（R4/R5 结构债）;
 #   这里**再导出**以零破坏（旧 import 路径照旧可用 ✓）。
-from ai_factory_os.contracts.llm.provider import (  # noqa: E402,F401 —— 再导出: 旧 import 路径不能断 ✓（ruff --fix 曾把它当垃圾删掉 ✗）
+from ai_factory_os.contracts.llm.provider import (  # noqa: F401 —— 再导出: 旧 import 路径不能断 ✓（ruff --fix 曾把它当垃圾删掉 ✗）
     ProviderError,
     ProviderInterface,
     ProviderRequest,

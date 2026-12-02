@@ -21,6 +21,7 @@ from ai_factory_os.services.resource.rules import (
     validate_entity,
 )
 
+
 def _file(root: Path | str, name: str) -> Path:
     return Path(root) / "ops" / "unified" / f"{name}.json"
 

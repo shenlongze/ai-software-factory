@@ -30,8 +30,8 @@ from .loader import (
     discover_project_ids,
     load_project_definition,
 )
-from .types import ProjectDefinition, Workspace
 from .store import WorkspaceStore
+from .types import ProjectDefinition, Workspace
 
 SOURCE = "workspace"
 

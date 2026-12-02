@@ -28,6 +28,41 @@ class GateState(str, Enum):
     REJECTED = "rejected"
 
 
+def normalize_gate_state(value: Any) -> GateState | None:
+    """Return the canonical gate state for a persisted value.
+
+    Historical records used upper-case values (``PENDING`` / ``APPROVED`` /
+    ``REJECTED``).  Accept case differences only for those known states; do not
+    turn arbitrary strings into a valid state via blanket case folding.
+    Unknown, missing, expired, revoked, or otherwise illegal values return
+    ``None`` so callers can fail closed.
+    """
+    if isinstance(value, GateState):
+        return value
+    if not isinstance(value, str):
+        return None
+    token = value.strip().lower()
+    if not token:
+        return None
+    try:
+        return GateState(token)
+    except ValueError:
+        return None
+
+
+def is_approved_gate_state(value: Any) -> bool:
+    """Whether a persisted value is *explicitly* the approved state."""
+    return normalize_gate_state(value) is GateState.APPROVED
+
+
+def is_pending_gate_state(value: Any) -> bool:
+    return normalize_gate_state(value) is GateState.PENDING
+
+
+def is_rejected_gate_state(value: Any) -> bool:
+    return normalize_gate_state(value) is GateState.REJECTED
+
+
 class BudgetScope(str, Enum):
     ORG = "org"
     ROLE = "role"

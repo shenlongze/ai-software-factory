@@ -37,7 +37,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +46,7 @@ DEFAULT_STALE_SECONDS = 30 * 60
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _parse_ts(raw: str) -> datetime | None:
@@ -57,7 +57,7 @@ def _parse_ts(raw: str) -> datetime | None:
     s = s.replace("Z", "+00:00")
     try:
         dt = datetime.fromisoformat(s)
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     except Exception:  # noqa: BLE001
         return None
 

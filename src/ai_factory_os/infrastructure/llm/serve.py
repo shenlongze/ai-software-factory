@@ -31,6 +31,7 @@ import json
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 MAX_BODY = 1 << 20          # 1 MiB —— 请求体上限（防误用/滥用）
@@ -70,34 +71,58 @@ def _check_auth(header: str | None) -> tuple[bool, str]:
     return True, ""
 
 
-def _pick_route(body: dict[str, Any]) -> tuple[str, str, str]:
-    """决定用哪个 provider/model —— 返回 (provider_id, model, base_url)。
+class RoutingRejected(Exception):
+    """统一路由明确拒绝（显式 model 非法等）⇒ 调用方返回 400，不静默换模型。"""
 
-    顺序（可解释）:
-      ① 请求里显式给的 provider/model（调用方说了算）
-      ② CostAwareSelector 的推荐（成本感知 —— 本产品相对开源网关的差异点）
-      ③ 控制面的默认 provider（providers.json 的 enabled 项）
-      取不到 ⇒ ("", "", "")（调用方会返回明确错误, 不静默用错模型）。
+
+def _pick_route(body: dict[str, Any]) -> tuple[str, str, str]:
+    """请求 → (provider_id, model, base_url)，**必须经过统一路由**。
+
+    ★ 2026-11-22（R-01 六层裁决）: 原来这里自己遍历 Provider
+      （① 找声明该 model 的 provider，用 `list_providers()` **含禁用项**
+        ② 第一个 enabled 的 provider + `mods[0]`）⇒ 完全绕过统一路由 ✗
+      现在: 收敛到 `LLMRouter.route()`，由它同时决定 Provider 和 Model。
+
+    客户端显式给的 `model` 作为 **L1 显式输入**，必须合法：
+      · 不存在 / 未登记 / 不属于其 Provider 声明集合 / Provider 禁用
+        ⇒ 抛 `RoutingRejected`，调用方返回明确 400（**不静默换模型**）
     """
     model = str(body.get("model") or "").strip()
     try:
-        from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+        from ai_factory_os.infrastructure.llm.providers.control_plane import (
+            LLMControlPlane,
+        )
+        from ai_factory_os.infrastructure.llm.providers.model_catalog import ModelCatalog
+        from ai_factory_os.infrastructure.llm.providers.router import (
+            LLMRouter,
+            RouterError,
+        )
 
         plane = LLMControlPlane()
-        # ① 显式 model ⇒ 找到声明该 model 的 provider（ProviderConfig.models 是列表）
-        if model:
-            for cfg in (plane.list_providers() or []):
-                mods = [str(m) for m in (getattr(cfg, "models", None) or [])]
-                if model in mods or str(getattr(cfg, "id", "")) == model:
-                    return (str(getattr(cfg, "id", "") or ""), model,
-                            str(getattr(cfg, "base_url", "") or ""))
-        # ② 第一个启用的 provider（用它的第一个 model）
-        for cfg in (plane.enabled_providers() or plane.list_providers() or []):
-            mods = [str(m) for m in (getattr(cfg, "models", None) or [])]
-            mdl = model or (mods[0] if mods else "")
-            if mdl:
-                return (str(getattr(cfg, "id", "") or ""), mdl,
-                        str(getattr(cfg, "base_url", "") or ""))
+        _cfg = Path(str(getattr(plane, "_providers_file", "") or ""))
+        models_file = _cfg.parent / "models.json"
+        catalog = (ModelCatalog(models_file, control_plane=plane)
+                   if str(_cfg) and models_file.is_file() else None)
+        router = LLMRouter(control_plane=plane, model_catalog=catalog,
+                           factory_root=(_cfg.parent if str(_cfg) else None))
+        try:
+            decision = router.route(explicit_model=(model or None))
+        except RouterError as exc:
+            # 显式 model 非法 ⇒ 明确拒绝（400），不静默降级
+            raise RoutingRejected(str(exc)) from exc
+        if decision is None:
+            return ("", "", "")
+        runtime_cfg = plane.resolve_runtime_config(
+            decision.provider_id, model_id=decision.model_id) or {}
+        if not runtime_cfg:
+            return ("", "", "")
+        return (
+            decision.provider_id,
+            str(runtime_cfg.get("model") or decision.model_id or ""),
+            str(runtime_cfg.get("base_url") or ""),
+        )
+    except RoutingRejected:
+        raise
     except Exception:  # noqa: BLE001 — 失败安全: 交给调用方报错
         pass
     return ("", model, "")
@@ -108,7 +133,12 @@ def _chat_completion(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
         return 400, {"error": {"message": "messages 必须是非空数组", "type": "invalid_request_error"}}
-    provider_id, model, base_url = _pick_route(body)
+    try:
+        provider_id, model, base_url = _pick_route(body)
+    except RoutingRejected as exc:
+        # ★ 显式 model 非法 ⇒ 明确 400，不静默换模型
+        return 400, {"error": {"message": f"路由拒绝: {exc}",
+                               "type": "invalid_request_error"}}
     if not provider_id or not model:
         return 503, {"error": {
             "message": "无可用的 provider/model（检查 providers.json 配置）",
@@ -159,7 +189,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_GET(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler 的约定名
+    def do_GET(self) -> None:
         ok, why = _check_auth(self.headers.get("Authorization"))
         if not ok:
             self._send(401, {"error": {"message": why, "type": "invalid_request_error"}})
@@ -183,7 +213,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send(404, {"error": {"message": f"未知路径: {self.path}", "type": "not_found"}})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         ok, why = _check_auth(self.headers.get("Authorization"))
         if not ok:
             self._send(401, {"error": {"message": why, "type": "invalid_request_error"}})
@@ -205,7 +235,7 @@ class _Handler(BaseHTTPRequestHandler):
         status, payload = _chat_completion(body)
         self._send(status, payload)
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002,A003
+    def log_message(self, format: str, *args: Any) -> None:
         """静默默认日志（走 stderr 会把 CLI 输出弄乱）—— 需要时再开。"""
         return
 

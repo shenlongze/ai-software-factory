@@ -38,8 +38,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 logger = logging.getLogger("factory.config")
 
@@ -289,7 +290,9 @@ class ConfigProvider:
         #       （覆盖层是运维手段 ✓ 不是"第二套配置"✗）
         _auth_model, _auth_base = "", ""
         try:
-            from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane as _Plane  # 延迟导入 ✓ 避免环 ✓
+            from ai_factory_os.infrastructure.llm.providers.control_plane import (
+                LLMControlPlane as _Plane,  # 延迟导入 ✓ 避免环 ✓
+            )
             _plane = _Plane(providers_file=self.get_data_dir() / "providers.json",
                             environ=os.environ)
             _pc = _plane.get_provider(provider)

@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _new_id() -> str:
@@ -31,7 +31,7 @@ class ExternalTaskRegistry:
         self.tasks: dict[str, dict[str, Any]] = dict((data or {}).get("tasks") or {})
 
     @classmethod
-    def load(cls, data_dir: str | Path | None) -> "ExternalTaskRegistry":
+    def load(cls, data_dir: str | Path | None) -> ExternalTaskRegistry:
         st = cls(data_dir)
         if not data_dir:
             return st

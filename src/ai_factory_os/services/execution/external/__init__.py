@@ -11,4 +11,4 @@
 from .registry import ExternalExecutorRegistry, build_registry
 from .schema import ExternalExecutorAdapter
 
-__all__ = ["ExternalExecutorRegistry", "ExternalExecutorAdapter", "build_registry"]
+__all__ = ["ExternalExecutorAdapter", "ExternalExecutorRegistry", "build_registry"]

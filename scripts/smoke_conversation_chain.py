@@ -35,10 +35,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from ai_factory_os.services.conversation import formalization as F  # noqa: E402
-from ai_factory_os.services.conversation import interpreter as I  # noqa: E402
-from ai_factory_os.services.conversation import proposal as P  # noqa: E402
-from ai_factory_os.services.conversation import understanding as U  # noqa: E402
+from ai_factory_os.services.conversation import formalization as F
+from ai_factory_os.services.conversation import interpreter as I
+from ai_factory_os.services.conversation import proposal as P
+from ai_factory_os.services.conversation import understanding as U
 
 root = Path(tempfile.mkdtemp())
 results: list[tuple[str, bool, str]] = []

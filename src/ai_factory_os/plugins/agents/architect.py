@@ -44,12 +44,14 @@ S8-002 report §S8-003 接入说明):
 
 from __future__ import annotations
 
-import sys
-
 import json
+import os
 import re
-from dataclasses import dataclass, field as dc_field
-from typing import Any, Callable
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from dataclasses import field as dc_field
+from typing import Any
 
 from ai_factory_os.contracts.llm.provider import ProviderRequest
 
@@ -147,7 +149,7 @@ class DesignArtifact:
         return {f: getattr(self, f) for f in DESIGN_FIELDS}
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "DesignArtifact":
+    def from_dict(cls, raw: dict[str, Any]) -> DesignArtifact:
         """宽容解析 (LLM 输出): 缺核心字段/空节 → ArchitectError 响亮
         (不伪造技术设计); 未知字段忽略; 结构经本地校验 (同 CONTRACTS 规则)。"""
         if not isinstance(raw, dict):
@@ -604,50 +606,94 @@ def _gen_sections_individually(*, prompt: str, provider: Any, max_tokens: int) -
     ★ 之前"分节 4 组"失败的根因: 把 database + api **合并在同一组** ——
       api 的 22886 把那组拖爆 ⇒ 必须**每节单独**, 不合并。
     ★ 任一节失败 ⇒ 返回 None ⇒ 调用方回落到"一次生成"（不阻塞主流程, 不静默丢）。
+
+    ★ 2026-11-21（B1 性能修复）: 改为**分节并发** —— 原来 7 节 **串行**，
+      本地慢模型单节 ~65s ⇒ 5 普通节 + 2 分片节(各再 1+N 次) = 15~25 次 × 65s
+      ≈ 1000~1600s，实测 `chain` 第⑤步 292~615s 必超时。
+      各节**互不依赖**（都只吃同一 prompt + 可选节名） ⇒ 天然可并行。
+      并发度默认 4（避免把共享推理端点打满导致每节都变慢）；可用环境变量
+      `FACTORY_ARCH_SECTION_CONCURRENCY` 覆盖（1 = 退回原串行行为）。
     """
     merged: dict[str, Any] = {}
     head = prompt[:3000]          # 节取输入摘要（不要整段 prompt, 否则输入本身很占位）
-    for key in SECTION_KEYS:
+
+    def _one(key: str) -> tuple[str, Any]:
+        """生成单节 → (key, sec)。失败/越界返回 (key, None)。"""
         if key == "api_design":
-            sec = _gen_api_design_sliced(prompt=prompt, provider=provider, max_tokens=max_tokens)
-        elif key == "task_breakdown":
+            return key, _gen_api_design_sliced(
+                prompt=prompt, provider=provider, max_tokens=max_tokens)
+        if key == "task_breakdown":
             # ★ 递归嵌套让它变大 ⇒ 单次装不下（实测 25085 字符被截断）⇒ 分片（先模块清单→逐模块）
-            sec = _gen_task_breakdown_sliced(prompt=prompt, provider=provider, max_tokens=max_tokens)
-        else:
-            ask = (
-                f"你在为下面这个项目做架构设计。**只输出 `{key}` 这一节**的 JSON。\n"
-                f"这一节的内容与**硬性字段要求**: {_SECTION_DESC.get(key, '')}\n"
-                "★ 只输出这一节, 不要输出其它节; 不要 markdown, 不要解释。\n"
-                f'输出格式: {{"{key}": <这一节的内容>}}\n\n'
-                f"项目背景（节选）:\n{head}\n"
-            )
-            # ★ 2026-09-21: 单节失败**先重试一轮**再决定; 且失败要**说清是哪一节、为什么**
-            #   （实测: 分节中途静默返回 None ⇒ 回落到"一次生成"那条必爆的路 ⇒ 报截断,
-            #    但真因在别处 —— 静默降级把人引向了错误的方向 ✗）
-            sec = None
-            for _try in range(2):
+            return key, _gen_task_breakdown_sliced(
+                prompt=prompt, provider=provider, max_tokens=max_tokens)
+        ask = (
+            f"你在为下面这个项目做架构设计。**只输出 `{key}` 这一节**的 JSON。\n"
+            f"这一节的内容与**硬性字段要求**: {_SECTION_DESC.get(key, '')}\n"
+            "★ 只输出这一节, 不要输出其它节; 不要 markdown, 不要解释。\n"
+            f'输出格式: {{"{key}": <这一节的内容>}}\n\n'
+            f"项目背景（节选）:\n{head}\n"
+        )
+        # ★ 2026-09-21: 单节失败**先重试一轮**再决定; 且失败要**说清是哪一节、为什么**
+        #   （实测: 分节中途静默返回 None ⇒ 回落到"一次生成"那条必爆的路 ⇒ 报截断,
+        #    但真因在别处 —— 静默降级把人引向了错误的方向 ✗）
+        for _try in range(2):
+            try:
+                _ask = ask if _try == 0 else (
+                    f"{ask}\n★ 上一次输出不是合法 JSON。请**只输出** {{\"{key}\": ...}} 这一节的 JSON,"
+                    f" 不要任何解释、不要 markdown 围栏。\n")
+                resp = provider.generate(ProviderRequest(task_context=_ask, max_tokens=max_tokens))
+                if not getattr(resp, "ok", False) or not (resp.content or "").strip():
+                    _why = str(getattr(resp, "error", "") or "空响应")[:80]
+                    print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次调用失败 —— {_why}", file=sys.stderr)
+                    continue
                 try:
-                    _ask = ask if _try == 0 else (
-                        f"{ask}\n★ 上一次输出不是合法 JSON。请**只输出** {{\"{key}\": ...}} 这一节的 JSON,"
-                        f" 不要任何解释、不要 markdown 围栏。\n")
-                    resp = provider.generate(ProviderRequest(task_context=_ask, max_tokens=max_tokens))
-                    if not getattr(resp, "ok", False) or not (resp.content or "").strip():
-                        _why = str(getattr(resp, "error", "") or "空响应")[:80]
-                        print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次调用失败 —— {_why}", file=sys.stderr)
-                        continue
                     data = _extract_json(resp.content)
-                    if not isinstance(data, dict) or key not in data:
-                        print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次输出不是含 {key} 的 JSON"
-                              f"（前 80 字: {(resp.content or '')[:80]!r}）", file=sys.stderr)
-                        continue
-                    sec = data[key]
-                    break
-                except Exception as exc:  # noqa: BLE001 — 单节失败: 说清 + 重试
-                    print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次异常 {type(exc).__name__}: {str(exc)[:70]}",
+                except Exception as _xj:  # noqa: BLE001 — 解析失败要说清是"不完整"还是"没这个键"
+                    # ★ 2026-11-21 修（诊断准确性）: 原来无论哪种失败都报
+                    #   "输出不是含 {key} 的 JSON"，而实测前 80 字明明就是
+                    #   `{"database_design":{...` —— 真因是**输出被截断**（JSON 不完整），
+                    #   报错却把人引向"模型没给这一节"的方向 ✗
+                    _head = (resp.content or "")[:80]
+                    print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次输出**不是完整 JSON**"
+                          f"（{type(_xj).__name__}: 多半被截断）前 80 字: {_head!r}",
                           file=sys.stderr)
-            if sec is None:
-                print(f"⚠ 架构分节 {key}: 两轮均失败 ⇒ 放弃分节（将回落到一次生成）", file=sys.stderr)
+                    continue
+                if not isinstance(data, dict) or key not in data:
+                    _head = (resp.content or "")[:80]
+                    _keys = (list(data.keys())[:6] if isinstance(data, dict) else type(data).__name__)
+                    print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次 JSON 完整但**不含 {key}**"
+                          f"（实际的键: {_keys}）前 80 字: {_head!r}", file=sys.stderr)
+                    continue
+                return key, data[key]
+            except Exception as exc:  # noqa: BLE001 — 单节失败: 说清 + 重试
+                print(f"⚠ 架构分节 {key}: 第 {_try + 1} 次异常 {type(exc).__name__}: {str(exc)[:70]}",
+                      file=sys.stderr)
+        print(f"⚠ 架构分节 {key}: 两轮均失败 ⇒ 放弃分节（将回落到一次生成）", file=sys.stderr)
+        return key, None
+
+    _conc = 4
+    try:
+        _env = os.environ.get("FACTORY_ARCH_SECTION_CONCURRENCY", "")
+        if _env.strip():
+            _conc = max(1, int(_env))
+    except (TypeError, ValueError):
+        _conc = 4
+
+    if _conc <= 1:                       # 串行（旧行为，便于对照/排障）
+        for key in SECTION_KEYS:
+            _k, sec = _one(key)
+            if sec in (None, "", [], {}):
                 return None
+            merged[_k] = sec
+        return merged or None
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=_conc) as pool:
+        results = dict(pool.map(_one, SECTION_KEYS))
+    # ★ 结果按 SECTION_KEYS 顺序装配（并发不改变产物结构/顺序）
+    for key in SECTION_KEYS:
+        sec = results.get(key)
         if sec in (None, "", [], {}):
             return None
         merged[key] = sec
@@ -732,12 +778,12 @@ class ArchitectAgent:
     def ux_ui(self) -> dict[str, Any]:
         return self._ux_ui
 
-    def set_product(self, product: dict[str, Any]) -> "ArchitectAgent":
+    def set_product(self, product: dict[str, Any]) -> ArchitectAgent:
         """绑定/替换 Product Artifact (空输入 → ArchitectError — 强校验)。"""
         self._product = _require_input("product", product)
         return self
 
-    def set_ux_ui(self, ux_ui: dict[str, Any]) -> "ArchitectAgent":
+    def set_ux_ui(self, ux_ui: dict[str, Any]) -> ArchitectAgent:
         """绑定/替换 UX/UI Artifact (空输入 → ArchitectError — 强校验)。"""
         self._ux_ui = _require_input("ux_ui", ux_ui)
         return self

@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from ai_factory_os.infrastructure.git.client import GitClient
-from ai_factory_os.infrastructure.git.types import GitChange, GitCommit
 from ai_factory_os.infrastructure.git.service import GitChangeStore, GitService
+from ai_factory_os.infrastructure.git.types import GitChange, GitCommit
 from ai_factory_os.services.work.store import TaskStore
 
 from .analyzer import ChangeAnalyzer, l4_checks, l4_verdict

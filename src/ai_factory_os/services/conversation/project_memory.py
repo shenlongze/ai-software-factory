@@ -13,7 +13,7 @@ S10-127 M3.2: 记忆类型化 (decision/learning/error/pattern/observation) + �
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,20 +41,20 @@ def _query_tokens(query: str) -> list[str]:
             tokens.append(w)  # 英文/数字整词
         else:
             # 中文: 2-gram
-            for i in range(0, len(w) - 1):
+            for i in range(len(w) - 1):
                 tokens.append(w[i : i + 2])
     return [t for t in tokens if len(t) >= 2][:20]
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _parse_ts(ts: str) -> datetime:
     try:
         return datetime.fromisoformat(str(ts))
     except Exception:  # noqa: BLE001 — 坏时间戳 → epoch (最旧)
-        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class MemoryStore:
@@ -65,7 +65,7 @@ class MemoryStore:
 
     # ------------------------------------------------------------ 持久化
     @classmethod
-    def load(cls, data_dir: str | Path | None, project_id: str) -> "MemoryStore":
+    def load(cls, data_dir: str | Path | None, project_id: str) -> MemoryStore:
         st = cls(project_id)
         if not data_dir or not project_id:
             return st
@@ -131,7 +131,7 @@ class MemoryStore:
         query 非空 → 关键词相关性加权 (T9): 命中查询词的记忆优先召回,
         让"最近 N 条"不再是纯时间序, 而是"与当前问题相关 + 权威 + 新鲜"。
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         scored = []
         # T9: 查询词分词 (中文按字/英文按词, 简单有效)
         q_tokens = _query_tokens(query) if query else []

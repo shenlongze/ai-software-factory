@@ -36,9 +36,8 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
-from .types import _OrgModel, utcnow
 from .store import _SectionStore
-
+from .types import _OrgModel, utcnow
 
 # ------------------------------------------------------------------ 枚举
 
@@ -55,7 +54,7 @@ class ApprovalStatus(str, Enum):
     REJECTED = "rejected"
 
     @classmethod
-    def parse(cls, value: Any) -> "ApprovalStatus":
+    def parse(cls, value: Any) -> ApprovalStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, cls):
             return value

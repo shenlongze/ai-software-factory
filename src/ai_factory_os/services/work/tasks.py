@@ -19,11 +19,12 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-__all__ = ["get_tree", "task_progress", "tree_status", "update_task_status", "bind_lookups"]
+__all__ = ["bind_lookups", "get_tree", "task_progress", "tree_status", "update_task_status"]
 
 #: 跨域（实体层）钩子 —— bootstrap 注入
 GetEntity = Callable[[Path | str, str], dict[str, Any]]
@@ -55,7 +56,7 @@ def bind_lookups(*, get_entity: GetEntity | None = None,
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _file(root: Path | str, name: str) -> Path:

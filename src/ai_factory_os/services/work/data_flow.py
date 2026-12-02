@@ -111,7 +111,7 @@ def entities_from_design(section: Any) -> list[str]:
         text = str(section)
         for pat in (r"CREATE\s+TABLE\s+\"?(\w+)\"?", r"表名?\s*[:：]\s*(\w+)",
                     r"\"name\"\s*:\s*\"(\w+)\""):
-            for m in re.findall(pat, text, re.I):
+            for m in re.findall(pat, text, re.IGNORECASE):
                 _add(m)
     return names[:_MAX_ENTS]
 
@@ -186,7 +186,7 @@ def extract_entities(project_dir: Path | str | None) -> dict[str, Any]:
         except OSError:
             continue
         if f.suffix == ".prisma":
-            models = dict(re.findall(r"^model (\w+) \{([^}]*)\}", text, re.M | re.S))
+            models = dict(re.findall(r"^model (\w+) \{([^}]*)\}", text, re.MULTILINE | re.DOTALL))
             if not models:
                 continue
             relations: list[dict[str, str]] = []
@@ -213,12 +213,12 @@ def extract_entities(project_dir: Path | str | None) -> dict[str, Any]:
                     "relations": relations}
 
         # SQL 兜底: CREATE TABLE + FOREIGN KEY
-        tables = re.findall(r'CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?', text, re.I)
+        tables = re.findall(r'CREATE TABLE (?:IF NOT EXISTS )?"?(\w+)"?', text, re.IGNORECASE)
         if not tables:
             continue
         relations = []
         for a, b in re.findall(
-                r'ALTER TABLE "?(\w+)"?[^;]*?FOREIGN KEY[^;]*?REFERENCES "?(\w+)"?', text, re.I):
+                r'ALTER TABLE "?(\w+)"?[^;]*?FOREIGN KEY[^;]*?REFERENCES "?(\w+)"?', text, re.IGNORECASE):
             relations.append({"from": a, "to": b, "via": "", "ref": "id"})
         refs = {t: 0 for t in tables}
         for r in relations:

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -56,7 +56,7 @@ class ProviderFeedback(BaseModel):
     comment: str | None = None
     approved: bool = False
     created_at: str = Field(
-        default_factory=lambda: format_timestamp(datetime.now(timezone.utc))
+        default_factory=lambda: format_timestamp(datetime.now(UTC))
     )
 
     @field_validator("provider_id")

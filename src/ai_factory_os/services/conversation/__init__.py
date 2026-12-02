@@ -37,6 +37,15 @@ from .events import (
     record_understanding_started,
     record_understanding_viewed,
 )
+from .service import (
+    ARTIFACT_STAGE,
+    STAGE_EVIDENCE_PATTERNS,
+    UnderstandingError,
+    UnderstandingService,
+    build_missing,
+    build_next_actions,
+    detect_stage,
+)
 from .types import (
     ARTIFACT_KEYS,
     STAGES,
@@ -47,15 +56,6 @@ from .types import (
     ProjectUnderstandingReport,
     StageDetection,
     stage_index,
-)
-from .service import (
-    ARTIFACT_STAGE,
-    STAGE_EVIDENCE_PATTERNS,
-    UnderstandingError,
-    UnderstandingService,
-    build_missing,
-    build_next_actions,
-    detect_stage,
 )
 
 __all__ = [

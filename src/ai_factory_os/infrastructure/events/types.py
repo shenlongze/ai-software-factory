@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, cast
 from uuid import uuid4
@@ -23,12 +23,12 @@ TS_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 def format_timestamp(dt: datetime) -> str:
     """datetime → 统一存储格式 (UTC, 固定小数秒)。"""
-    return dt.astimezone(timezone.utc).strftime(TS_FORMAT)
+    return dt.astimezone(UTC).strftime(TS_FORMAT)
 
 
 def parse_timestamp(s: str) -> datetime:
     """统一存储格式 → 带 UTC 时区的 datetime。"""
-    return datetime.strptime(s, TS_FORMAT).replace(tzinfo=timezone.utc)
+    return datetime.strptime(s, TS_FORMAT).replace(tzinfo=UTC)
 
 
 class EventType(str, Enum):
@@ -533,7 +533,7 @@ class Event(BaseModel):
 
     event_id: str = Field(default_factory=lambda: uuid4().hex)  # 全局唯一
     seq: int = 0                      # 单调递增序号, 由存储层分配 (回放锚点)
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     type: EventType                   # 事件类型 (六类)
     source: str                       # 发布模块, 如 "cli" / "orchestrator" / "agent"
     project_id: str | None = None     # 可选: 项目维度
@@ -580,7 +580,7 @@ class Event(BaseModel):
         """
         return cls(
             event_id=uuid4().hex,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             type=cast(EventType, type_),
             source=source,
             project_id=project_id,

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -65,7 +65,7 @@ class ProviderUsage(BaseModel):
     success: bool = True
     error: str | None = None
     recorded_at: str = Field(
-        default_factory=lambda: format_timestamp(datetime.now(timezone.utc))
+        default_factory=lambda: format_timestamp(datetime.now(UTC))
     )
 
     @field_validator("provider_id")
@@ -138,7 +138,7 @@ class ProviderPerformanceStats(BaseModel):
         return self.model_dump(mode="json")
 
     @model_validator(mode="after")
-    def _sync_compat_aliases(self) -> "ProviderPerformanceStats":
+    def _sync_compat_aliases(self) -> ProviderPerformanceStats:
         """8B-2/8B-3 兼容别名同步: execution_count == calls, avg_duration_ms ==
         avg_latency_ms (docstring 契约: 同一口径的兼容别名, 不产生双真相)。
 
@@ -254,7 +254,7 @@ def filter_by_period(
         return records
     if period not in PERIODS:
         raise ValueError(f"invalid period: {period!r} (expected one of: {', '.join(PERIODS)})")
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     cutoff = today - timedelta(days=6)  # week = 最近 7 天 (含今天)
     out: list[ProviderUsage] = []
     for r in records:

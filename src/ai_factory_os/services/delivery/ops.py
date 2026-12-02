@@ -57,8 +57,7 @@ def _patch_targets(patch_text: str) -> list[str]:
         if not ln.startswith("+++ "):
             continue
         rel = ln[4:].strip().split("\t")[0]
-        if rel.startswith("b/"):
-            rel = rel[2:]
+        rel = rel.removeprefix("b/")
         if rel and rel != "/dev/null" and rel not in out:
             out.append(rel)
     return out

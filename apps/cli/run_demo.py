@@ -16,18 +16,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from ai_factory_os.contracts.execution import Execution, Outcome  # noqa: E402
-from ai_factory_os.contracts.governance import GateKind  # noqa: E402
-from ai_factory_os.contracts.organization import Capacity, Member  # noqa: E402
-from ai_factory_os.contracts.resource import Match, ProviderType, Resolution  # noqa: E402
-from ai_factory_os.contracts.scheduling import DecisionKind  # noqa: E402
-from ai_factory_os.contracts.work import TaskNode  # noqa: E402
-from ai_factory_os.core.scheduler.loop import tick  # noqa: E402
-from ai_factory_os.core.scheduler.ports import Ports  # noqa: E402
-from ai_factory_os.plugins.factories.software.capabilities import CAPABILITY_BY_ID  # noqa: E402
-from ai_factory_os.plugins.factories.software.bindings import BINDINGS  # noqa: E402
-from ai_factory_os.plugins.factories.software.template import instantiate  # noqa: E402
-from ai_factory_os.plugins.tools.local_actions import check_artifact, write_artifact  # noqa: E402
+from ai_factory_os.contracts.execution import Execution, Outcome
+from ai_factory_os.contracts.governance import GateKind
+from ai_factory_os.contracts.organization import Capacity, Member
+from ai_factory_os.contracts.resource import Match, ProviderType, Resolution
+from ai_factory_os.contracts.scheduling import DecisionKind
+from ai_factory_os.contracts.work import TaskNode
+from ai_factory_os.core.scheduler.loop import tick
+from ai_factory_os.core.scheduler.ports import Ports
+from ai_factory_os.plugins.factories.software.bindings import BINDINGS
+from ai_factory_os.plugins.factories.software.capabilities import CAPABILITY_BY_ID
+from ai_factory_os.plugins.factories.software.template import instantiate
+from ai_factory_os.plugins.tools.local_actions import check_artifact, write_artifact
 
 WORKSPACE = Path("/tmp/ai-factory-demo")
 ARTIFACT = WORKSPACE / "deliverable.md"

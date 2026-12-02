@@ -24,7 +24,7 @@ Pydantic v2 陷阱 (backend-developer 经验):
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -39,7 +39,7 @@ def new_id(prefix: str) -> str:
 
 def utcnow() -> datetime:
     """UTC 当前时间 (统一存储格式, 与 events 层同语义)。"""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _norm_list(v: Any) -> Any:

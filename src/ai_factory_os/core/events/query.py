@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from ai_factory_os.contracts.events import Event, EventQuery
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +134,7 @@ def is_alive(project_id: str, run_id: str) -> bool:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _read_progress(path: Path) -> dict[str, Any] | None:
@@ -203,7 +203,7 @@ def reconcile_stale(runs_dir: Path, *, stale_after_s: int = STALE_AFTER_S) -> di
             try:
                 u = datetime.fromisoformat(updated)
                 if u.tzinfo is None:
-                    u = u.replace(tzinfo=timezone.utc)
+                    u = u.replace(tzinfo=UTC)
                 age_s = now - u.timestamp()
             except Exception:  # noqa: BLE001
                 pass
@@ -225,7 +225,7 @@ def load_heartbeat(progress: dict[str, Any]) -> float | None:
     try:
         u = datetime.fromisoformat(updated)
         if u.tzinfo is None:
-            u = u.replace(tzinfo=timezone.utc)
+            u = u.replace(tzinfo=UTC)
         return max(0.0, time.time() - u.timestamp())
     except Exception:  # noqa: BLE001
         return None

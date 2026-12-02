@@ -19,8 +19,8 @@
 
 from __future__ import annotations
 
-import json
 import fcntl
+import json
 import os
 import tempfile
 import threading
@@ -140,13 +140,12 @@ class RuntimeStore:
         同进程多线程: flock 对同 fd 不互斥 ⇒ 再叠一把线程锁 ✓（两个都必要, 缺一个都会丢更新 ✗）。
         """
         self._dir.mkdir(parents=True, exist_ok=True)
-        with self._thread_lock:
-            with self._lock_path.open("a+") as lf:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        with self._thread_lock, self._lock_path.open("a+") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
     def save_runtime(self, runtime: RuntimeInfo) -> None:
         """upsert Runtime 身份记录（加锁 ✓ 并发安全）。"""

@@ -12,7 +12,7 @@ Task 集成边界 (phase3b-status.md): Task.owner 可引用 Agent.id, 不自动�
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -27,7 +27,7 @@ class AgentStatus(str, Enum):
     OFFLINE = "OFFLINE"
 
     @classmethod
-    def parse(cls, value: str) -> "AgentStatus":
+    def parse(cls, value: str) -> AgentStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError (CLI 转用法错误退出码 2)。"""
         if isinstance(value, AgentStatus):
             return value
@@ -52,8 +52,8 @@ class Agent(BaseModel):
     #:   派活时若【项目】有归属 ⇒ 只从同公司/同部门的成员里选（见 services/work/staffing.py）。
     company_id: str = ""
     department_id: str = ""
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status", mode="before")
     @classmethod
@@ -91,8 +91,8 @@ class Skill(BaseModel):
     description: str = ""
     capabilities: list[str] = Field(default_factory=list)  # 能力点列表 (去重保序)
     version: str = "1.0.0"
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod

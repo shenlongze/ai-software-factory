@@ -26,24 +26,25 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from ai_factory_os.plugins.agents.registry import AgentNotFoundError, AgentRegistry
-from assignment.types import AssignmentStatus
 from assignment.store import AssignmentStore
-from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.infrastructure.events.types import Event, EventType
-from ai_factory_os.infrastructure.events.store import EventStore
-from ai_factory_os.services.execution.runtime.types import ExecutionStatus
-from ai_factory_os.services.execution.runtime.store import RuntimeStore
-from ai_factory_os.services.work.store import TaskStore
-from workflows.types import WorkflowStatus
+from assignment.types import AssignmentStatus
 from workflows.store import WorkflowStore
+from workflows.types import WorkflowStatus
+
+from ai_factory_os.infrastructure.events.logger import EventLogger
+from ai_factory_os.infrastructure.events.store import EventStore
+from ai_factory_os.infrastructure.events.types import Event, EventType
+from ai_factory_os.plugins.agents.registry import AgentNotFoundError, AgentRegistry
+from ai_factory_os.services.execution.runtime.store import RuntimeStore
+from ai_factory_os.services.execution.runtime.types import ExecutionStatus
+from ai_factory_os.services.work.store import TaskStore
 
 from .checkpoint import CheckpointStore
-from .types import Checkpoint, RecoveryResult
 from .replay import EventReplay
+from .types import Checkpoint, RecoveryResult
 
 
 class RecoveryError(Exception):
@@ -294,8 +295,8 @@ class RecoveryService:
         (恢复只纠正本任务现场, 不破坏其他任务的占用残留)。
         """
         assignment.status = AssignmentStatus.RELEASED
-        assignment.completed_at = datetime.now(timezone.utc)
-        assignment.updated_at = datetime.now(timezone.utc)
+        assignment.completed_at = datetime.now(UTC)
+        assignment.updated_at = datetime.now(UTC)
         self._assignment_store.save(assignment)
         still_used = any(
             a.agent_id == assignment.agent_id and a.id != assignment.id

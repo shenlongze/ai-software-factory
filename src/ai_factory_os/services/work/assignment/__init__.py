@@ -16,20 +16,20 @@ from .allocator import (
     NoAvailableAgentError,
 )
 from .matcher import AgentMatcher
-from .types import AgentAssignment, AssignmentStatus
 from .store import AssignmentStore, AssignmentStoreError, CorruptAssignmentStoreError
+from .types import AgentAssignment, AssignmentStatus
 
 __all__ = [
-    "AgentAssignment",
-    "AssignmentStatus",
-    "AgentMatcher",
     "AgentAllocator",
-    "AssignmentStore",
     "AgentAllocatorError",
+    "AgentAssignment",
+    "AgentMatcher",
     "AgentNotAvailableError",
     "AssignmentNotFoundError",
     "AssignmentStateError",
-    "NoAvailableAgentError",
+    "AssignmentStatus",
+    "AssignmentStore",
     "AssignmentStoreError",
     "CorruptAssignmentStoreError",
+    "NoAvailableAgentError",
 ]

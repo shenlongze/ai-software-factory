@@ -17,13 +17,13 @@ from .events import (
     record_change_workflow_completed,
     record_change_workflow_started,
 )
-from .types import ChangeEvaluation, ChangeTrigger, RuleResult
 from .rules import RuleContext, evaluate_rules, overall_status
 from .triggers import (
     ChangeTriggerExistsError,
     ChangeTriggerNotFoundError,
     ChangeTriggerRegistry,
 )
+from .types import ChangeEvaluation, ChangeTrigger, RuleResult
 
 __all__ = [
     "ChangeEvaluation",

@@ -18,8 +18,9 @@ reason=ProviderError 消息; 不 mock 当能力证明, 不假装成功。
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 

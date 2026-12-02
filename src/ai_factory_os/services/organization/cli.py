@@ -31,13 +31,14 @@ Removal Isolation: 本模块只依赖 factory-core events 层 (Extension → Cor
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.infrastructure.events.types import EventType
 from ai_factory_os.infrastructure.events.store import EventStore
+from ai_factory_os.infrastructure.events.types import EventType
 
 from . import events as org_events
 from .approval import ApprovalError
@@ -51,9 +52,9 @@ from .project_adoption import ProjectAdoption
 from .projects import ProjectStore
 from .store import OrgStore
 from .workflow import (
+    WorkflowError,
     WorkflowLifecycle,
     WorkflowRunner,
-    WorkflowError,
 )
 
 DEFAULT_ROOT = Path.home() / ".factory"

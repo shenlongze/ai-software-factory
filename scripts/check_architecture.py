@@ -39,8 +39,8 @@ import argparse
 import ast
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 OS = ROOT / "src" / "ai_factory_os"
@@ -61,7 +61,7 @@ ALLOWED_TOP = set(LAYERS) | {"compat_aliases.py"}
 #: R12 core 的业务词（"order" 不列 —— rank.py 里是排序顺序, 歧义太大）
 BIZ_WORDS = re.compile(
     r"\b(project|product|employee|agent|task|customer|invoice|"
-    r"workforce|organization|approval|budget)\b", re.I)
+    r"workforce|organization|approval|budget)\b", re.IGNORECASE)
 
 CORE_MAX_LINES = 3000
 CORE_SUBMODULES = {"scheduler", "events"}
@@ -338,7 +338,7 @@ def _selftest() -> int:
     modf = pkg / "sub" / "mod.py"
     modf.write_text("", encoding="utf-8")
 
-    global OS                              # noqa: PLW0603 — 自检临时改, finally 还原
+    global OS
     saved = OS
     cases: list[tuple[str, bool, str]] = []
 

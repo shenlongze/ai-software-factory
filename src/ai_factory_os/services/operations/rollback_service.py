@@ -19,13 +19,14 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ai_factory_os.services.execution.production_run import get_production_run
+from ai_factory_os.contracts.governance import is_approved_gate_state
 from ai_factory_os.services.delivery.release_service import get_release, list_releases
-from ai_factory_os.services.governance.gates import check_governance   # ★ 已切新地基
+from ai_factory_os.services.execution.production_run import get_production_run
+from ai_factory_os.services.governance.gates import check_governance  # ★ 已切新地基
 from ai_factory_os.services.governance.store import ApprovalStore
 
 
@@ -60,7 +61,7 @@ TRANSITIONS = {
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _rollbacks_file(root: Path | str) -> Path:
@@ -262,8 +263,11 @@ def execute(root: Path | str, rollback_id: str, *, actor: str = "release_enginee
     evidence = []
     try:
         from ai_factory_os.services.organization.artifact_lifecycle import (
-            apply_artifact, get_artifact, transition_artifact, approve_artifact,
+            apply_artifact,
+            approve_artifact,
             create_artifact,
+            get_artifact,
+            transition_artifact,
         )
 
         ws = Path(root) / "workspace"
@@ -297,7 +301,7 @@ def execute(root: Path | str, rollback_id: str, *, actor: str = "release_enginee
             # Rollback: 若 target patch 的新建文件已存在 (被后续 Release 覆盖), 先移除 → 恢复 target 状态
             import re as _re
             patch_t = art.get("patch_text") or ""
-            for m in _re.finditer(r"^diff --git a/(\S+) b/(\S+)", patch_t, _re.M):
+            for m in _re.finditer(r"^diff --git a/(\S+) b/(\S+)", patch_t, _re.MULTILINE):
                 tfile = m.group(2)
                 tpath = ws / tfile
                 if tpath.exists() and (ws / tfile).is_file():
@@ -308,7 +312,7 @@ def execute(root: Path | str, rollback_id: str, *, actor: str = "release_enginee
             if rb.get("approval_ids"):
                 for aid_ in rb["approval_ids"]:
                     ap_ = get_approval(root, aid_)
-                    if ap_ and ap_.get("decision") == "APPROVED":
+                    if ap_ and is_approved_gate_state(ap_.get("decision")):
                         gov_approval = {"approval_id": aid_, "state": "APPROVED",
                                         "decided_by": ap_.get("decided_by")}
                         break
@@ -319,7 +323,7 @@ def execute(root: Path | str, rollback_id: str, *, actor: str = "release_enginee
         def _patch_files(art: dict[str, Any]) -> list[str]:
             import re as _re
             return [m.group(2) for m in
-                    _re.finditer(r"^diff --git a/(\S+) b/(\S+)", art.get("patch_text") or "", _re.M)]
+                    _re.finditer(r"^diff --git a/(\S+) b/(\S+)", art.get("patch_text") or "", _re.MULTILINE)]
 
         target_files = {f for a in rb["artifact_ids"]
                         for f in _patch_files(get_artifact(root, a) or {})}
@@ -341,7 +345,9 @@ def execute(root: Path | str, rollback_id: str, *, actor: str = "release_enginee
         rb = get_rollback(root, rollback_id)
         rb["evidence"] = evidence
         # S20.5: Rollback Verification — apply 后真实验证 (复用 release pipeline)
-        from ai_factory_os.services.delivery.release_service import _run_verification as _run_rel_verification
+        from ai_factory_os.services.delivery.release_service import (
+            _run_verification as _run_rel_verification,
+        )
 
         rb = _transition(root, rb, "VERIFYING", actor=actor, note="rollback verification started")
         try:
@@ -401,7 +407,9 @@ def recover_verifying(root: Path | str, rollback_id: str, *, actor: str = "recov
                              note="recovered: verification PASS evidence found")
             return {"rollback": rb, "recovered": True, "reason": "verification PASS evidence"}
     # 无 PASS evidence → 重新 verification
-    from ai_factory_os.services.delivery.release_service import _run_verification as _run_rel_verification
+    from ai_factory_os.services.delivery.release_service import (
+        _run_verification as _run_rel_verification,
+    )
 
     ws = Path(root) / "workspace"
     checks, all_pass, failure_reason, attempts = _run_rel_verification(root, ws, rb)

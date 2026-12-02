@@ -10,11 +10,11 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any
 
-from .types import RetrievalRequest, RetrievalSource
 from .orchestrator import RetrievalOrchestrator
 from .retriever import ExperienceRetriever as OrchestratedExperienceRetriever
+from .types import RetrievalRequest, RetrievalSource
 
 
 def retrieve_experience(
@@ -22,12 +22,12 @@ def retrieve_experience(
     store: Any = None,
     *,
     top_k: int = 5,
-    project: Optional[str] = None,
+    project: str | None = None,
     max_tokens: int = 8000,
-    record_type: Optional[str] = None,
-    extra_sources: Optional[list] = None,
-    records: Optional[list] = None,
-) -> tuple[List[Any], dict]:
+    record_type: str | None = None,
+    extra_sources: list | None = None,
+    records: list | None = None,
+) -> tuple[list[Any], dict]:
     """统一经验检索入口 (S10-072): 经 RetrievalOrchestrator → ExperienceRecord。
 
     - 替代各生产入口直接调 ExperienceRetriever.search
@@ -50,7 +50,7 @@ def retrieve_experience(
         )
         candidates, stats = orch.retrieve(request)
         # RetrievalCandidate → ExperienceRecord (原记录优先: store.get 或 records 匹配)
-        result_records: List[Any] = []
+        result_records: list[Any] = []
         _recs_by_id = {getattr(r, "id", ""): r for r in (records or [])}
         for c in candidates:
             rec = None

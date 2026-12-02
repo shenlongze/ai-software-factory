@@ -24,14 +24,14 @@ import argparse
 import json
 import sys
 import trace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _module_name(repo: Path, filename: str) -> str:
@@ -41,8 +41,7 @@ def _module_name(repo: Path, filename: str) -> str:
     except ValueError:
         rel = Path(filename)
     name = str(rel).replace(".pyc", ".py").replace("\\", "/")
-    if name.endswith(".py"):
-        name = name[:-3]
+    name = name.removesuffix(".py")
     return name.replace("/", ".").replace("-", "_")
 
 
@@ -98,7 +97,7 @@ def run_coverage(
             skipped_external += 1
             continue
         try:
-            executable = trace._find_executable_linenos(filename)  # noqa: SLF001 — stdlib 内部, 覆盖统计用
+            executable = trace._find_executable_linenos(filename)
         except Exception:  # noqa: BLE001 — 失败安全: 单文件解析失败跳过
             continue
         if not isinstance(executable, dict):

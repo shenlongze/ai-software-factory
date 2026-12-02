@@ -23,17 +23,18 @@ from pathlib import Path
 from typing import Any
 
 from cli.context import FactoryContext
-from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.infrastructure.events.store import EventStore
-from providers.types import ProviderRequest, ProviderResponse
-from providers.selector import Recommendation
+from legacy_paths import REPO_ROOT  # 仓库根唯一计算器
 from product.experience import ExperienceStore
 from product.generation import ProductGenerator
 from product.lifecycle import ProductLifecycleEngine
 from product.service import ProductService
 from product.store import ProductStore
+from providers.selector import Recommendation
+from providers.types import ProviderRequest, ProviderResponse
+
+from ai_factory_os.infrastructure.events.logger import EventLogger
+from ai_factory_os.infrastructure.events.store import EventStore
 from ai_factory_os.services.work.store import TaskStore
-from legacy_paths import REPO_ROOT  # 仓库根唯一计算器
 
 #: 演示名 (CLI --json 出口与测试断言共用)
 DEMO_NAME = "markpad"

@@ -23,7 +23,7 @@ Closure over replay: 接手读 closure_memory 摘要, 不重放旧聊天。
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +38,7 @@ AUTHORITY = {
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _authority_rank(source: str | None) -> int:
@@ -70,7 +70,7 @@ class ProjectSpine:
 
     # ------------------------------------------------------------ 持久化
     @classmethod
-    def load(cls, data_dir: str | Path | None, project_id: str) -> "ProjectSpine":
+    def load(cls, data_dir: str | Path | None, project_id: str) -> ProjectSpine:
         sp = cls(project_id)
         if not data_dir or not project_id:
             return sp

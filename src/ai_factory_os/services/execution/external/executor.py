@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import uuid
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -274,7 +275,7 @@ def record_invocation(
     verify/rework — 监控/路由/审计统一消费, 不区分内部/外部执行器。
     P0-F1: task_id/task_run_id — EXS 锚定 Task/TaskRun (显式持久化; 非字符串推断)。
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from ai_factory_os.services.execution.execution_records import record_execution
 
@@ -289,7 +290,7 @@ def record_invocation(
         # P0-F1: canonical 锚定 (Task→TaskRun→EXS; 空 = 未锚, 兼容旧数据)
         "task_id": str(task_id or ""),
         "task_run_id": str(task_run_id or ""),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "trace_id": str(trace_id or ""),
         # M3 扩展字段 (设计文档 §7)
         "executor_id": str(executor_id),

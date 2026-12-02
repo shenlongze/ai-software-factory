@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-
 #: 统一 ID 前缀 (禁止各系统自建 ID)
 ID_PREFIXES = {
     "org": "org", "dept": "dept", "workforce": "workforce", "agent": "agent",

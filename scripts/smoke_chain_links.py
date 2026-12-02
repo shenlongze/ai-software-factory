@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -87,9 +88,9 @@ def _check_views_see_tree(root: Path) -> list[str]:
     实测踩到: 执行走【任务树】, 而 status/task list/kanban/metrics 读【任务域】⇒ 显示 0。
     这里直接问那几个命令的**返回值**（不看文案）, 断言数字与树一致。
     """
+    from ai_factory_os.services.work import progress as P
     from apps.cli.commands import cmd_metrics, cmd_status
     from apps.cli.main import FactoryContext, _task_rows
-    from ai_factory_os.services.work import progress as P
 
     bad: list[str] = []
     tree = {
@@ -331,7 +332,9 @@ def _check_ux_truncation_fallback() -> list[str]:
     import re as _re
 
     from ai_factory_os.plugins.agents.uxui import (
-        UXUI_FIELDS, _gen_sections_individually, _is_truncated,
+        UXUI_FIELDS,
+        _gen_sections_individually,
+        _is_truncated,
     )
 
     bad: list[str] = []
@@ -403,14 +406,14 @@ def _check_tree_write_path() -> list[str]:
         (root / "projects" / "P-x").mkdir(parents=True)
         tree = {"plan_id": "PLAN-w", "project_id": "P-x", "status": "candidate", "nodes": []}
         # 调用方【故意】漏传 project_id —— 位置仍必须落在项目内
-        p = D._save(root, "PLAN-w", tree, "")          # noqa: SLF001 — 就是要验这个内部写入路径
+        p = D._save(root, "PLAN-w", tree, "")
         want = root / "projects" / "P-x" / "tasks" / "PLAN-w.json"
         if Path(p) != want:
             bad.append(f"写错位置: {p}（应为 {want}）")
         if (root / "task_trees" / "PLAN-w.json").exists():
             bad.append("有 project_id 的树被写进了回落位置 task_trees/ ⇒ 会造出副本")
         # 无项目的树仍应回落（合法场景）
-        p2 = D._save(root, "PLAN-np", {"plan_id": "PLAN-np", "nodes": []}, "")   # noqa: SLF001
+        p2 = D._save(root, "PLAN-np", {"plan_id": "PLAN-np", "nodes": []}, "")
         if Path(p2) != root / "task_trees" / "PLAN-np.json":
             bad.append(f"无项目的树该回落却没回落: {p2}")
         # 读得回来（没有副本 ⇒ 不触发 R27 守卫）
@@ -623,7 +626,8 @@ def _check_executor_verdict() -> list[str]:
 
     from ai_factory_os.bootstrap import scheduler_pump as SP
     from ai_factory_os.services.execution.runtime.adapters.hermes import (
-        HermesRuntimeAdapter, _parse_verdict,
+        HermesRuntimeAdapter,
+        _parse_verdict,
     )
     from ai_factory_os.services.execution.runtime.types import ExecutionRequest
     from ai_factory_os.services.work import decomposition as D
@@ -905,7 +909,7 @@ def _check_locate_reads_conversation() -> list[str]:
         if got_pid != "P-loc":
             bad.append(f"归属没从会话带出来（公开视图缺 project_id 那个坑）: {got_pid!r}")
         # ② 落盘（后续步骤要读它 —— 定位白做就是这里没写）: 落在会话的 location 字段
-        _raw = U._load_conv(root, "conv-t1") or {}  # noqa: SLF001
+        _raw = U._load_conv(root, "conv-t1") or {}
         if not (_raw.get("location") or {}):
             bad.append("定位结果没落盘（R26: 状态必须落盘）")
         # ③ 会话里没有人类消息 ⇒ 响亮报错（不静默给个空定位）
@@ -938,7 +942,8 @@ def _check_repo_closing_contract() -> list[str]:
 
     from ai_factory_os.bootstrap import scheduler_pump as SP
     from ai_factory_os.services.execution.runtime.adapters.hermes import (
-        HermesRuntimeAdapter, _VERDICT_CONTRACT,
+        _VERDICT_CONTRACT,
+        HermesRuntimeAdapter,
     )
     from ai_factory_os.services.execution.runtime.types import ExecutionRequest
 
@@ -1038,7 +1043,11 @@ def _check_workflow_drives_chain() -> list[str]:
     import tempfile
 
     from ai_factory_os.bootstrap import scheduler_pump as SP
-    from ai_factory_os.bootstrap.scheduler_wiring import StoreExecution, wire_scheduler, workflow_engine
+    from ai_factory_os.bootstrap.scheduler_wiring import (
+        StoreExecution,
+        wire_scheduler,
+        workflow_engine,
+    )
     from ai_factory_os.services.execution.runtime.store import open_runtime_store
     from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionStatus
     from ai_factory_os.services.work import decomposition as D
@@ -1260,7 +1269,8 @@ def _check_load_gate_real_data() -> list[str]:
     from ai_factory_os.infrastructure.llm.providers.usage import ProviderUsage, UsageStore
     from ai_factory_os.services.execution.runtime.store import open_runtime_store
     from ai_factory_os.services.execution.runtime.types import (
-        ExecutionRequest, ExecutionStatus,
+        ExecutionRequest,
+        ExecutionStatus,
     )
 
     bad: list[str] = []
@@ -1348,7 +1358,7 @@ def _check_recover_plan_from_checkpoint() -> list[str]:
             bad.append(f"检查点没带执行状态快照: {cp.executions}")
 
         # ②③ 恢复: 交回 dead, 不动 live
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         args = SimpleNamespace(plan=plan, project=proj, dry_run=False, stale_after=1800.0)
         r = _cmd_recover_plan_for(root, args)
@@ -1370,7 +1380,7 @@ def _check_recover_plan_from_checkpoint() -> list[str]:
         #    被 kill 留下的 PENDING 执行**永远算活跃** ⇒ 叶卡在 claimed, 恢复不动它。
         #    ⇒ 超过窗口的 PENDING/RUNNING 视为无活跃进程。
         old_req = open_runtime_store(root).list_executions()[0]
-        old_req.created_at = datetime.now(timezone.utc) - timedelta(seconds=7200)
+        old_req.created_at = datetime.now(UTC) - timedelta(seconds=7200)
         open_runtime_store(root).save_execution(old_req)
         if "t-live" in SP.live_node_ids(root):
             bad.append("陈旧（2 小时前）的 PENDING 执行仍被当成活跃 ⇒ 恢复会永远不动它（老病没治）")
@@ -1490,34 +1500,64 @@ def _check_project_detail() -> list[str]:
     判据（真跑 CLI, 不是读源码猜 ✓）:
       1) `factory project show <项目>` 输出里必须有 `任务树` 与 `PLAN-`
       2) 拿**项目 id** 查树时必须给正确指引（"项目 id" 字样）—— 不能只回"不存在" ✗
+
+    ★ 2026-11-21 修（测试依赖生产数据）: 原来硬编码 `gym-coach`——那是 Founder 机器上
+      的生产项目, 本机/CI 根本没有 ⇒ `project show` 查无此项目, 断言必然失败,
+      测的是"这台机器上有没有 gym-coach"而不是"项目详情够不够全" ✗
+      现在改为在**独立临时 root** 里用正式入口 `project adopt` 造一个 fixture 项目,
+      对它的 id 做同样的断言 —— 原测试意图（分段齐全/不显示 unknown）一条不少 ✓
     """
     import os as _os
     import subprocess as _sp
+    import tempfile as _tf
     from pathlib import Path as _PP
 
     exe = _PP(".venv/bin/factory")
     if not exe.is_file():
         return ["找不到 .venv/bin/factory（跳过）"]
-    env = dict(_os.environ)
     bad: list[str] = []
-    shop = _sp.run([str(exe), "project", "show", "gym-coach"], capture_output=True, text=True, env=env)
-    if "任务情况" not in shop.stdout:
-        bad.append("`project show` 不显示任务情况（用户「进不去项目」✗）")
-    # ★ 2026-09-24（Founder: 「后面详情太乱了, 一点章法都没有」✗）: 必须三段分明 ✓
-    for _sec in ("── 项目情况 ──", "── 任务情况 ──", "── 文档情况 ──", "── 团队与能力 ──"):
-        if _sec not in shop.stdout:
-            bad.append(f"项目详情缺少分段「{_sec}」（Founder 要「项目情况/任务情况/文档情况」✗）")
-    # ★ 语言不许永远是 unknown（Founder: 「language 还是空」✗）—— 有代码的仓库要能识别出来 ✓
-    _scen = _PP("/Users/agentdev/factory-scenarios/plane-shooter")
-    if _scen.is_dir():
-        _ps = _sp.run([str(exe), "project", "show", "plane-shooter"], capture_output=True, text=True, env=env)
-        if "language    unknown" in _ps.stdout:
+    # fixture: 临时数据根 + 一个带代码的仓库 ⇒ 不依赖生产 root, 也不依赖项目数量
+    _tmp = _tf.mkdtemp(prefix="fx-projdetail-")
+    try:
+        _root = _PP(_tmp) / "root"
+        _repo = _PP(_tmp) / "repo" / "proj-fixture"
+        _repo.mkdir(parents=True)
+        (_repo / "main.py").write_text("print(1)\n", encoding="utf-8")
+        env = dict(_os.environ, HOME=_tmp)
+        _adopt = _sp.run([str(exe), "--root", str(_root), "project", "adopt", str(_repo),
+                          "--name", "proj-fixture"],
+                         capture_output=True, text=True, env=env)
+        _pid = ""
+        for _ln in _adopt.stdout.splitlines():
+            if "P-" in _ln:
+                for _tok in _ln.replace(",", " ").split():
+                    if _tok.startswith("P-"):
+                        _pid = _tok.strip()
+                        break
+            if _pid:
+                break
+        if not _pid:
+            return [f"`project adopt` 没回项目 id（fixture 起不来 ✗）: {_adopt.stdout[-200:]}{_adopt.stderr[-200:]}"]
+
+        shop = _sp.run([str(exe), "--root", str(_root), "project", "show", _pid],
+                       capture_output=True, text=True, env=env)
+        _out = shop.stdout + shop.stderr
+        if "任务情况" not in _out:
+            bad.append("`project show` 不显示任务情况（用户「进不去项目」✗）")
+        # ★ 2026-09-24（Founder: 「后面详情太乱了, 一点章法都没有」✗）: 必须三段分明 ✓
+        for _sec in ("── 项目情况 ──", "── 任务情况 ──", "── 文档情况 ──", "── 团队与能力 ──"):
+            if _sec not in _out:
+                bad.append(f"项目详情缺少分段「{_sec}」（Founder 要「项目情况/任务情况/文档情况」✗）")
+        # ★ 语言不许永远是 unknown（Founder: 「language 还是空」✗）—— fixture 里有 .py ⇒ 必须识别为 python
+        if "language    unknown" in _out or "Language  unknown" in _out:
             bad.append("有代码的项目 language 仍显示 unknown（没做实时识别 ✗）")
-        if "（未记录说明）" in _ps.stdout:
-            bad.append("有会话的项目说明仍为空（会话在全局目录, 之前找错了地方 ✗）")
-    tt = _sp.run([str(exe), "tasktree", "show", "P-000000"], capture_output=True, text=True, env=env)
-    if "项目 id" not in (tt.stdout + tt.stderr):
-        bad.append("拿项目 id 查树时没给正确指引（只回「不存在」⇒ 用户以为没树 ✗）")
+        tt = _sp.run([str(exe), "--root", str(_root), "tasktree", "show", _pid],
+                     capture_output=True, text=True, env=env)
+        if "项目 id" not in (tt.stdout + tt.stderr):
+            bad.append("拿项目 id 查树时没给正确指引（只回「不存在」⇒ 用户以为没树 ✗）")
+    finally:
+        import shutil as _sh
+        _sh.rmtree(_tmp, ignore_errors=True)
     return bad
 
 
@@ -1634,9 +1674,9 @@ def _check_workdir() -> list[str]:
       3) 两处命令执行点都用了这个助手 ✓（否则有的路径不生效 ✗ —— 我第一轮就只接了一处 ✗）
       4) 会话里 /project 支持**编号选择**与「退出」✓
     """
-    from pathlib import Path as _PP
     import importlib
     import sys as _sys
+    from pathlib import Path as _PP
 
     _sys.path.insert(0, ".")
     bad: list[str] = []
@@ -1937,7 +1977,7 @@ class _null_scope:
     def __enter__(self) -> None:
         return None
 
-    def __exit__(self, *a: Any) -> bool:
+    def __exit__(self, *a: object) -> bool:
         return False
 
 
@@ -1964,7 +2004,8 @@ def _check_metrics_not_empty_shells() -> list[str]:
     from ai_factory_os.infrastructure.events.store import EventStore
     from ai_factory_os.infrastructure.events.types import EventType
     from ai_factory_os.services.metrics.calculators import (
-        calculate_agent_metrics, calculate_validation_metrics,
+        calculate_agent_metrics,
+        calculate_validation_metrics,
     )
 
     bad: list[str] = []
@@ -2081,9 +2122,8 @@ def _check_analysis_persist_fresh() -> list[str]:
       ② 项目的 analysis_ref 指向它（消费方读到的就是最新的）
       ③ 分析的不是任何项目的仓库 ⇒ 不落盘、不报错（没归属就没有档案可落, 不编）
     """
-    import tempfile
-
     import inspect as _insp
+    import tempfile
     from types import SimpleNamespace
 
     from apps.cli.commands import cmd_understand
@@ -2142,7 +2182,7 @@ def _check_analysis_persist_fresh() -> list[str]:
             rows2 = json.loads((root / "org" / "project_analyses.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             rows2 = {}
-        if len((rows2.get("project_analyses") or {})) != len(recs):
+        if len(rows2.get("project_analyses") or {}) != len(recs):
             bad.append("没有归属的仓库不该落盘分析记录")
         _ev.close()
     return bad
@@ -2175,9 +2215,8 @@ def _check_plugin_drop_in() -> list[str]:
 
     bad: list[str] = []
     # ★ 调用点断言（教训: 只测函数不测接线 ⇒ 删掉 CLI 里的扫描也发现不了）
-    import inspect as _insp2
-
     import importlib as _il
+    import inspect as _insp2
 
     _M = _il.import_module("apps.cli.main")      # 注: `from apps.cli import main` 拿到的是函数, 不是模块
 
@@ -2185,7 +2224,7 @@ def _check_plugin_drop_in() -> list[str]:
         bad.append("factory plugin list 里没接扫描 ⇒ 丢清单不会自动注册（放下即用没接上）")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        d = K.manifest_dir(root)
+        d = K.ensure_manifest_dir(root)   # ★ T2-A: manifest_dir 已改为纯路径（只读安全），写入前用 ensure_
         (d / "good.json").write_text(json.dumps({
             "plugin_id": "provider.t-demo", "type": "provider", "name": "演示",
             "version": "0.1.0", "capabilities": ["llm.complete"]}, ensure_ascii=False),
@@ -2241,16 +2280,15 @@ def _check_experience_learning() -> list[str]:
     import tempfile
     from types import SimpleNamespace
 
-    from apps.cli.commands import _record_experiences as _rec
     from ai_factory_os.services.execution.runtime.store import open_runtime_store
     from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionStatus
     from ai_factory_os.services.learning.store import ExperienceStore
     from ai_factory_os.services.learning.types import ExperienceDomain
+    from apps.cli.commands import _record_experiences as _rec
 
     bad: list[str] = []
-    import inspect as _insp
-
     import importlib as _il
+    import inspect as _insp
 
     if "_record_experiences(ctx.root, rep)" not in _insp.getsource(
             _il.import_module("apps.cli.main") and _il.import_module("apps.cli.commands").cmd_run_plan):
@@ -2318,10 +2356,10 @@ def _check_provider_experience_learning() -> list[str]:
     """
     import tempfile
 
-    from apps.cli.commands import _record_provider_experiences as _w
     from ai_factory_os.infrastructure.llm.providers.usage import ProviderUsage, UsageStore
     from ai_factory_os.services.learning.store import ExperienceStore
     from ai_factory_os.services.learning.types import ExperienceDomain
+    from apps.cli.commands import _record_provider_experiences as _w
 
     bad: list[str] = []
     import importlib as _il
@@ -2518,8 +2556,8 @@ def _check_cli_welcome() -> list[str]:
       ③ `factory help [--role X]` ⇒ 中文帮助中心, 四类角色齐
       ④ 首屏里的编号必须都对应**真实存在**的命令（不能写没做的）
     """
-    import io as _io
     import contextlib as _ctx
+    import io as _io
 
     from apps.cli import main as _cli_main  # 注意: apps.cli.__init__ 把 main 暴露为**函数**
     from apps.cli.domains import welcome as W
@@ -2733,8 +2771,8 @@ def _check_cli_chat() -> list[str]:
       ④ 会话里只自动跑**只读**命令; 会改数据的（run/chain/…）**不许自动跑**
       ⑤ 会话持久化到平台会话存储（不是内存里自说自话）
     """
-    import io as _io
     import contextlib as _ctx
+    import io as _io
     import types as _types
 
     from apps.cli import main as _cli_main
@@ -2746,7 +2784,7 @@ def _check_cli_chat() -> list[str]:
         def __init__(self, script):
             self.script, self.i = script, 0
 
-        def generate(self, req):  # noqa: ANN001
+        def generate(self, req):
             out = self.script[min(self.i, len(self.script) - 1)]
             self.i += 1
             return _types.SimpleNamespace(ok=True, content=out, error=None)
@@ -2821,7 +2859,7 @@ def _check_cli_chat() -> list[str]:
 
     class _FakeP2:
         def __init__(self): self.n = 0
-        def generate(self, req):  # noqa: ANN001
+        def generate(self, req):
             self.n += 1
             return _t3.SimpleNamespace(ok=True, content="（会话回答）", error=None, usage={})
 
@@ -3200,8 +3238,8 @@ def _check_name_everywhere() -> list[str]:
     import io as _io
     import tempfile as _tf
 
-    from apps.cli import main as _cli
     from ai_factory_os.services.organization.projects import Project, ProjectStore
+    from apps.cli import main as _cli
 
     bad: list[str] = []
     with _tf.TemporaryDirectory() as td:
@@ -3519,9 +3557,9 @@ def _check_project_notes() -> list[str]:
     import json as _json
     import tempfile as _tf
 
+    from ai_factory_os.services.organization.projects import Project, ProjectStore
     from apps.cli import main as _cli
     from apps.cli.commands import _project_notes
-    from ai_factory_os.services.organization.projects import Project, ProjectStore
 
     bad: list[str] = []
     with _tf.TemporaryDirectory() as td:
@@ -3766,8 +3804,27 @@ def _check_theme() -> list[str]:
             bad.append("NO_COLOR=1 时还有颜色（用户明确要求纯文本 ✗）")
         del _os.environ["NO_COLOR"]
         # 强制开时必须有颜色
-        if "\033[38;2;" not in _T.paint("response_border", "x", force=True):
-            bad.append("真彩 ANSI 没生成（终端里显示不出颜色 ✗）")
+        # ★ 2026-11-21 修（测试依赖环境）: 原来只认 `38;2`（24 位真彩），而 `paint()` 按
+        #   `COLORTERM=truecolor|24bit` 决定真彩还是 256 色; 在没设 COLORTERM 的环境
+        #   （Linux/WSL 常见, CI 默认）它合法地退回 `38;5` ⇒ 测试误报"显示不出颜色" ✗
+        #   原意是"强制开时必须上色", 与色深无关 ⇒ 断言任一种 ANSI 前景色, 两种都算过 ✓
+        _painted = _T.paint("response_border", "x", force=True)
+        if "\033[38;2;" not in _painted and "\033[38;5;" not in _painted:
+            bad.append("强制上色时没生成 ANSI 前景色（终端里显示不出颜色 ✗）")
+        # ★ 同时显式锁死色深分支: 真彩环境必须出 38;2, 否则说明真彩检测坏了 ✓
+        _old_ct = _os.environ.get("COLORTERM")
+        try:
+            _os.environ["COLORTERM"] = "truecolor"
+            if "\033[38;2;" not in _T.paint("response_border", "x", force=True):
+                bad.append("COLORTERM=truecolor 时没走 24 位真彩（色深检测 ✗）")
+            _os.environ["COLORTERM"] = ""
+            if "\033[38;5;" not in _T.paint("response_border", "x", force=True):
+                bad.append("无色深声明时没退回 256 色（老终端会看不到颜色 ✗）")
+        finally:
+            if _old_ct is None:
+                _os.environ.pop("COLORTERM", None)
+            else:
+                _os.environ["COLORTERM"] = _old_ct
         # ★ Founder: "字体颜色" ⇒ 次要文字用**实色灰**, 不许用 ANSI `2m`（很多终端糊成一片 ✗）
         if "\033[2m" in _T.dim("x", force=True):
             bad.append("次要文字还在用 `2m` 半透明（终端里常看不清 ✗）")
@@ -3875,19 +3932,71 @@ def _check_kanban_board() -> list[str]:
     if "数据源" not in _out:
         bad.append("看板没标数据源（一数据一权威源要写清 ✗）")
     # ★ Founder 点单: ① 默认**按项目分屏**（[n/N] 表头）② `--limit N` 可调条数
-    if _out.count("═") == 0:
-        bad.append("看板没按项目分屏（表头应有 [n/N] ✗ —— Founder 要三个项目各一屏）")
-    _two = _sp.run([".venv/bin/factory", "kanban", "--limit", "2", "--project", "P-019cc935"],
-                   capture_output=True, text=True, timeout=90).stdout
-    if _two.count("待办 (") < 1:
-        bad.append("`--limit` 跑了但没出看板 ✗")
-    _all = _sp.run([".venv/bin/factory", "kanban", "--all", "--project", "P-019cc935"],
-                   capture_output=True, text=True, timeout=90).stdout
-    if len(_all.splitlines()) < len(_two.splitlines()):
-        bad.append("`--all` 比 `--limit` 还短（条数开关没生效 ✗）")
+    # ★ 2026-11-21 修（测试依赖数据量）: 原来断言「表头必须有 `═` 分屏」+ 硬编码
+    #   `P-019cc935` 当 `--project` 参数 —— 二者都绑死生产数据:
+    #     · 0 个项目或 0 任务时看板走单屏分支（合法 ✓）, 断言必失败;
+    #     · P-019cc935 本机不存在 ⇒ `--limit/--all` 那两条永远测不到东西 ✗
+    #   改为在**独立临时 root** 里造 2 个项目 + 1 条真实任务树, 再验分屏/limit/all 开关 ✓
+    import os as _os
+    import tempfile as _tf
+    from pathlib import Path as _PPfx
+
+    _tmp = _tf.mkdtemp(prefix="fx-kanban-")
+    _env = dict(_os.environ, HOME=_tmp)
+    try:
+        _root = _PPfx(_tmp) / "root"
+        _pids: list[str] = []
+        for _n in ("kb-proj-a", "kb-proj-b"):
+            _repo = _PPfx(_tmp) / "repo" / _n
+            _repo.mkdir(parents=True)
+            (_repo / "main.py").write_text("print(1)\n", encoding="utf-8")
+            _ad = _sp.run([".venv/bin/factory", "--root", str(_root), "project", "adopt",
+                           str(_repo), "--name", _n],
+                          capture_output=True, text=True, env=_env)
+            for _tok in (_ad.stdout + _ad.stderr).replace(",", " ").split():
+                if _tok.startswith("P-"):
+                    _pids.append(_tok)
+                    break
+        if len(_pids) < 2:
+            bad.append(f"fixture 项目没建起来（拿到 {len(_pids)} 个 ✗）")
+        else:
+            # ★ 分屏是从**任务行**里取项目 id 的（0 任务时不分屏是合法行为）⇒
+            #   必须先造真实任务, 否则测的是「有没有任务」而不是「会不会分屏」
+            _tdir = _root / "tasks"
+            _tdir.mkdir(parents=True, exist_ok=True)
+            for _i, _pidv in enumerate(_pids[:2]):
+                (_tdir / f"T-KB-{_i}.json").write_text(
+                    __import__("json").dumps({
+                        "id": f"T-KB-{_i}", "title": f"看板样例任务 {_i}",
+                        "status": "todo", "project": _pidv,
+                    }, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            # 分屏判据: 有 ≥2 个项目各带任务 ⇒ 默认必须按项目分屏（`═` 分屏线 + [n/N] 表头）
+            _multi_out = _sp.run([".venv/bin/factory", "--root", str(_root), "kanban"],
+                                 capture_output=True, text=True, timeout=90, env=_env).stdout
+            if _multi_out.count("═") == 0:
+                bad.append("多项目时看板没按项目分屏（表头应有 [n/N] ✗ —— Founder 要各项目一屏）")
+            if "/" not in _multi_out:
+                bad.append("分屏表头没写第几屏 [n/N]（用户不知道还有几屏 ✗）")
+            if "共 0 个任务" in _multi_out:
+                bad.append("看板没读到 fixture 任务（数据源合并断了 ✗）")
+            # `--limit` / `--all` 开关必须真的作用在指定项目上
+            _two = _sp.run([".venv/bin/factory", "--root", str(_root), "kanban", "--limit", "2",
+                            "--project", _pids[0]],
+                           capture_output=True, text=True, timeout=90, env=_env).stdout
+            if "待办 (" not in _two:
+                bad.append("`--limit` 跑了但没出看板 ✗")
+            _all = _sp.run([".venv/bin/factory", "--root", str(_root), "kanban", "--all",
+                            "--project", _pids[0]],
+                           capture_output=True, text=True, timeout=90, env=_env).stdout
+            if len(_all.splitlines()) < len(_two.splitlines()):
+                bad.append("`--all` 比 `--limit` 还短（条数开关没生效 ✗）")
+    finally:
+        import shutil as _shfx
+        _shfx.rmtree(_tmp, ignore_errors=True)
     # ★ 表头要带项目中文说明（Founder: "我都不知道是什么项目"）: helper 必须收到**对象**（传 dict 就取不到 ✗）
-    from pathlib import Path as _PP
-    _src = _PP("apps/cli/main.py").read_text(encoding="utf-8")
+    _src = _PPfx("apps/cli/main.py").read_text(encoding="utf-8")
     if "_project_notes(ctx.root, list(_proj))" not in _src:
         bad.append("看板表头没挂项目说明（或又把对象换成 dict ⇒ 取不到 ✗）")
     return bad
@@ -4056,10 +4165,9 @@ def _check_release_chain() -> list[str]:
     判据: ① 命令注册了（带 --port/--host）② 实现里真调 uvicorn.run(app)
          ③ API 有 `/` 与 `/api/health`、`/api/trees` 路由 ④ 默认只绑本机（别默认对外 ✗）
     """
+    import importlib as _il
     import inspect as _insp
     import subprocess as _sp
-
-    import importlib as _il
 
     _cli_mod = _il.import_module("apps.cli.main")   # ★ main 是函数不是模块 ⇒ 必须 import_module（踩过 ✗）
 
@@ -4120,7 +4228,8 @@ def _check_streaming() -> list[str]:
     import sys as _sys
     import tempfile as _tf
     import threading as _th
-    from http.server import BaseHTTPRequestHandler as _BH, HTTPServer as _HS
+    from http.server import BaseHTTPRequestHandler as _BH
+    from http.server import HTTPServer as _HS
     from pathlib import Path as _PP
 
     _sys.path.insert(0, ".")
@@ -4130,7 +4239,7 @@ def _check_streaming() -> list[str]:
     seen = {"stream": None}
 
     class _H(_BH):
-        def do_POST(self):  # noqa: N802
+        def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
             body = _json.loads(self.rfile.read(n) or b"{}")
             seen["stream"] = body.get("stream")
@@ -4141,7 +4250,7 @@ def _check_streaming() -> list[str]:
                 self.wfile.write(("data: " + _json.dumps({"choices": [{"delta": {"content": d}}]}) + "\n\n").encode())
             self.wfile.write(b"data: [DONE]\n\n")
 
-        def log_message(self, *a):  # noqa: A002
+        def log_message(self, *a):
             return
 
     srv = _HS(("127.0.0.1", 0), _H)
@@ -4168,8 +4277,8 @@ def _check_streaming() -> list[str]:
     if r2.get("ok") is not False or not r2.get("error"):
         bad.append("没有可直连 provider 时没优雅失败（会拖垮会话 ✗）")
     import contextlib as _ctx
-    import io as _io
     import inspect as _insp
+    import io as _io
 
     from apps.cli.domains import chat as _C
     from apps.cli.domains import welcome as _W

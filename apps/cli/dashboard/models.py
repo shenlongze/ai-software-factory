@@ -14,12 +14,11 @@ Snapshot 语义: 快照是"查询时刻"的只读投影 — 每个子模型同�
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
-
 from metrics.types import AgentUtilizationSummary, FactoryMetrics, RuntimeUsageSummary
+from pydantic import BaseModel, Field
 
 from ai_factory_os.infrastructure.git.types import GitChange, GitCommit, GitContext
 
@@ -389,7 +388,7 @@ class ProductSnapshot(BaseModel):
 class FactorySnapshot(BaseModel):
     """一次 Dashboard 查询的完整只读投影 (全 store 汇总 + 最近事件)。"""
 
-    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     project_id: str | None = None
     tasks: TaskSnapshot = Field(default_factory=TaskSnapshot)
     # ★ 2026-09-21（客户精度/口径归一）: 开发任务（**任务树** = 执行的真实账本）。

@@ -37,14 +37,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 __all__ = [
-    "KnowledgeHit",
     "IngestResult",
+    "KnowledgeHit",
     "KnowledgeStore",
     "rag_query",
 ]
@@ -81,7 +82,7 @@ _INDEX_VERSION = 1
 
 def _now_iso() -> str:
     """UTC 当前时间 ISO (索引元数据, 确定性无关)。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _is_knowledge_file(name: str) -> bool:
@@ -433,7 +434,7 @@ class KnowledgeStore:
             data = json.loads(self.index_path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("version") == _INDEX_VERSION:
                 return data
-        except (OSError, json.JSONDecodeError):  # noqa: BLE001
+        except (OSError, json.JSONDecodeError):
             pass
         return {}
 
@@ -447,7 +448,7 @@ class KnowledgeStore:
             )
             tmp.replace(self.index_path)
             return True
-        except OSError:  # noqa: BLE001 — 失败安全
+        except OSError:
             return False
 
     # ------------------------------------------------------------ 扫描 (复用 board)
@@ -476,7 +477,7 @@ class KnowledgeStore:
                 continue
             try:
                 st = p.stat()
-            except OSError:  # noqa: BLE001 — 失败安全
+            except OSError:
                 continue
             docs.append({
                 "file": rel,
@@ -509,7 +510,7 @@ class KnowledgeStore:
             rel = f["file"]
             try:
                 content = f["path"].read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:  # noqa: BLE001 — 失败安全
+            except (OSError, UnicodeDecodeError) as exc:
                 result.skipped.append({"file": rel, "reason": f"读取失败: {exc}"})
                 continue
             file_chunks, skipped = _chunk_file(rel, content)
@@ -578,7 +579,7 @@ class KnowledgeStore:
                 continue
             try:
                 content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:  # noqa: BLE001 — 失败安全
+            except (OSError, UnicodeDecodeError) as exc:
                 result.skipped.append({"file": rel, "reason": f"读取失败: {exc}"})
                 continue
             file_chunks, skipped = _chunk_file(rel, content)
@@ -638,9 +639,9 @@ class KnowledgeStore:
         self,
         question: str,
         *,
-        tiers: Optional[list[str]] = None,
+        tiers: list[str] | None = None,
         top_k: int = 5,
-        scorer: Optional[Callable[[dict[str, Any], str], float]] = None,
+        scorer: Callable[[dict[str, Any], str], float] | None = None,
     ) -> list[KnowledgeHit]:
         """确定性检索: 词频打分 → 分档过滤 → 排序 → Top-K。
 
@@ -707,7 +708,7 @@ PER_FILE_CAP = 2
 _NOISE_RE = re.compile(
     r"(-lock\.json|package-lock|\.manifest\.|manifest\.json|\.schema\.|schema\.json|"
     r"/node_modules/|/dist/|/build/|\.min\.(js|css)$)",
-    re.I,
+    re.IGNORECASE,
 )
 #: R2 排除目录（扫描阶段就跳过, 不进索引 —— 依赖/缓存/环境/版本控制）。
 #: 实测: 用仓库当 workspace 时 `.venv` 会带进 146 个 md ⇒ 必须排除。
@@ -765,9 +766,9 @@ def rag_query(
     slug: str,
     question: str,
     *,
-    tiers: Optional[list[str]] = None,
+    tiers: list[str] | None = None,
     top_k: int = 5,
-    external_sources: Optional[list[Any]] = None,
+    external_sources: list[Any] | None = None,
     emitter: Any = None,
     emit_audit: bool = True,
 ) -> tuple[list[KnowledgeHit], dict[str, Any]]:
@@ -798,7 +799,7 @@ def rag_query(
             ext_score = 0.0
             try:
                 ext_score = float(item.get("score") or 0.0)
-            except (TypeError, ValueError):  # noqa: BLE001
+            except (TypeError, ValueError):
                 ext_score = 0.0
             external_hits.append(KnowledgeHit(
                 chunk_id=f"external:{name}:{i + 1}",

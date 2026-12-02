@@ -32,7 +32,8 @@ product/providers/runtime/events.store (Removal Isolation, 同 store.py 铁律)�
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .events import record_task_evaluated
 from .experience import (

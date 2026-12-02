@@ -55,6 +55,13 @@ READONLY_PREFIXES: tuple[str, ...] = (
 
 _MAX_ROUNDS = 2          # 最多两轮"查数据 → 再回答"（别让它自己转圈）
 
+#: 模型这一轮真的没给可用文本时的**可持久化**交代（不能写空消息，也不能编造答案）
+_EMPTY_ANSWER_HINT = (
+    "（这一轮模型没有返回可用文字{rounds_suffix}——可能是只发了内部指令、"
+    "或上游返回了空内容。工具执行结果已显示在上面；你可以直接再说一次，"
+    "或输入 `/retry` 重试这一轮。）"
+)
+
 
 def is_readonly(argv: list[str]) -> bool:
     """这条命令是不是只读白名单里的（会话里只自动跑这类）。"""
@@ -134,11 +141,14 @@ def _snapshot(root: Path | str, project: str = "") -> str:
     return base
 
 
-def _provider() -> Any:
-    """本平台自己的 LLM（与架构师同一个 registry, 不另外配置）。"""
+def _provider(root: Any = None) -> Any:
+    """本平台自己的 LLM（与架构师同一个 registry, 不另外配置）。
+
+    ★ 2026-11-21: 传 root ⇒ 读 `<root>/providers.json`（隔离根不再偷读生产配置）。
+    """
     from ai_factory_os.services.execution.kernel.cli import _provider_registry
 
-    provs = _provider_registry().list()      # ★ 注册表本身不是列表, 要先 .list()（抄架构师的同一句）
+    provs = _provider_registry(root).list()  # ★ 注册表本身不是列表, 要先 .list()（抄架构师的同一句）
     return provs[0] if provs else None
 
 
@@ -150,16 +160,68 @@ def _ask_llm2(prov: Any, messages: list[dict[str, str]], root: Any = None,
         try:
             from ai_factory_os.infrastructure.llm.providers import streaming as _st
 
+            # ★ P0 修复（多轮上下文丢失）: 原实现把**所有**非 system 消息拼成一个
+            #   大字符串再当一条 user 发 ⇒ LLM 看不到 turn 边界，历史对话结构全丢。
+            #   现按原 role 逐条传（这是 OpenAI 兼容接口的标准做法）。
             _sys_prompt = next((m.get("content", "") for m in messages if m.get("role") == "system"), "")
-            _usr = "\n".join(m.get("content", "") for m in messages if m.get("role") != "system")
-            _r = _st.stream_chat(root, [{"role": "system", "content": _sys_prompt},
-                                        {"role": "user", "content": _usr}], on_delta=on_delta)
-            if _r.get("ok") and _r.get("content"):
-                return str(_r["content"]), dict(_r.get("usage") or {})
+            _chat = []
+            for m in messages:
+                _r = str(m.get("role") or "")
+                if _r == "system":
+                    continue
+                _chat.append({
+                    "role": "user" if _r in ("human", "user") else "assistant",
+                    "content": str(m.get("content") or ""),
+                })
+            # ★ P0 修复: 显式传控制面选中的 provider（fallback_chain 优先），
+            #   否则 stream_chat 只按 providers.json 的文件顺序取第一个 ⇒ 与
+            #   `_provider_registry`(selected_provider_id) 及 provider list 的 default
+            #   出现"三个地方三个答案"。统一到一个决策源。
+            _pid = ""
+            try:
+                from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+                _pid = str(LLMControlPlane(Path(root) / "providers.json").selected_provider_id() or "")
+            except Exception:  # noqa: BLE001 — 取不到就按原行为（不阻断对话）
+                _pid = ""
+            _r2 = _st.stream_chat(root, [{"role": "system", "content": _sys_prompt}] + _chat,
+                                  provider_id=_pid, on_delta=on_delta)
+            if _r2.get("ok") and _r2.get("content"):
+                return str(_r2["content"]), dict(_r2.get("usage") or {})
         except Exception:  # noqa: BLE001 — 流式失败就回退, 不抛给老板 ✗
             pass
     ctx = "\n\n".join(f"[{m['role']}] {m['content']}" for m in messages)
-    from ai_factory_os.infrastructure.llm.provider import ProviderRequest   # ★ 对的那个（带 task_context/max_tokens ✓）
+    from ai_factory_os.infrastructure.llm.provider import (
+        ProviderRequest,  # ★ 对的那个（带 task_context/max_tokens ✓）
+    )
+
+    # ★ P0 修复（多轮上下文丢失，第二条路）: 非流式回退走 `generate()`，而
+    #   OpenAIProvider.generate 只会发**一条** `messages:[{role:user, content:task_context}]`
+    #   ⇒ 历史被压平、role 结构丢失，模型看到的仍是"单轮"。这里先试 stream_chat
+    #   的**非流式变体**（不传 on_delta ⇒ 一次性收全），它按原 role 逐条发。
+    if root is not None:
+        try:
+            from ai_factory_os.infrastructure.llm.providers import streaming as _st2
+
+            _pid2 = ""
+            try:
+                from ai_factory_os.infrastructure.llm.providers.control_plane import LLMControlPlane
+
+                _pid2 = str(LLMControlPlane(Path(root) / "providers.json").selected_provider_id() or "")
+            except Exception:  # noqa: BLE001
+                _pid2 = ""
+            _chat2 = [m for m in messages if str(m.get("role")) != "system"]
+            _sys2 = next((m.get("content", "") for m in messages if m.get("role") == "system"), "")
+            _r3 = _st2.stream_chat(
+                root,
+                ([{"role": "system", "content": _sys2}] if _sys2 else [])
+                + [{"role": str(m.get("role")), "content": str(m.get("content") or "")} for m in _chat2],
+                provider_id=_pid2,
+            )
+            if _r3.get("ok") and _r3.get("content"):
+                return str(_r3["content"]).strip(), dict(_r3.get("usage") or {})
+        except Exception:  # noqa: BLE001 — 失败则用原来的 generate（单轮, 但不断线）
+            pass
 
     resp = prov.generate(ProviderRequest(task_context=ctx, max_tokens=1200))
     return str(getattr(resp, "content", "") or "").strip(), dict(getattr(resp, "usage", None) or {})
@@ -212,6 +274,19 @@ def _has_required_args(argv: list[str]) -> bool:
 
 
 def _system_prompt(root: Path | str, project: str = "") -> str:
+    # ★ S1/T1：只读命令列表改为**从真实 parser 生成**（不再手抄 14 条就会漂移）。
+    #   生成失败 ⇒ 退回旧的硬编码列表（向后兼容，不让孩子饿死）。
+    try:
+        from apps.cli.actions_catalog import build_catalog_from_chat  # noqa: PLC0415
+
+        _catalog = build_catalog_from_chat()
+        _catalog_prompt = _catalog.render_for_prompt()
+        _n_total = len(_catalog)
+    except Exception:  # noqa: BLE001 — 生成器出问题不阻断会话
+        _catalog = None
+        _catalog_prompt = ""
+        _n_total = 0
+
     cmds = "\n".join(f"  - {p}" for p in READONLY_PREFIXES[:14])
     # ★ 2026-09-26（Founder 实测: 它不知道项目仓库路径 ⇒ `ls plane-shooter` 找不到 ✗）:
     #   工作目录要注入**仓库绝对路径**（+ 需求原话）⇒ 它直接用真路径 ✓ 不再猜 ✗
@@ -248,11 +323,39 @@ def _system_prompt(root: Path | str, project: str = "") -> str:
     _proj_line = (f"1a ★ 会话已归属项目 **{project}** ⇒ 默认按它回答/查它的数据; 要换项目老板会说 ✓\n"
                   f"{_proj_extra}"
                   if project else "")
+
+    # ★ S1/T2：注入**真实环境事实**（cwd / root / 上下文 / 项目 / Agent / 上一步结果）
+    #   以及 T1 的**真实动作清单**。二者都来自系统读取，不是猜测。
+    _env_block = ""
+    try:
+        from ai_factory_os.contracts.envfacts import collect_environment_facts  # noqa: PLC0415
+
+        _facts = collect_environment_facts(
+            root=root,
+            project=project,
+            actions_prompt=_catalog_prompt,
+        )
+        _env_block = "\n" + _facts.render_for_prompt() + "\n"
+    except Exception:  # noqa: BLE001 — 注入失败退回旧行为（不阻断会话）
+        _env_block = ""
+
+    _actions_block = ""
+    if _catalog_prompt:
+        _actions_block = (
+            f"\n★ 动作清单共 {_n_total} 条，**已在上方列出**。\n"
+            "  · 清单里**没有**的命令 = 不存在，**不得调用**（禁止编造命令名 ✗）\n"
+            "  · 标 [只读·自动执行] 的：直接 `RUN:` 跑，系统不问你\n"
+            "  · 标 [混合] 的：只有列出的只读子命令免批准，其余需老板点头\n"
+            "  · 标 [需批准] 的：写清楚会改什么，等老板点头\n"
+        )
+
     return (
         "你是 AI Factory OS 的终端助手, 正在跟老板对话。\n"
         f"当前数据: {_snapshot(root, project)}\n"
+        f"{_env_block}"
         "你能自己跑这些【只读】命令（一次最多 2 条）; **带 ← 必填 的那几个必须给参数**, 缺参数别跑 ✗:\n"
-        f"{cmds}\n\n"
+        f"{cmds}\n"
+        f"{_actions_block}\n"
         "回答规则:\n"
         "1 用中文, **最多 3 行**（老板要结论, 不是你的计划 ✗）。\n"
         "1b ★ 不许问「要不要我跑 X」—— **只读命令直接跑**（工具结果会自动显示给老板）;\n"
@@ -318,21 +421,59 @@ def chat_turn(root: Path | str, text: str, *, conv_id: str = "", history: list[d
         _pid_d = _wpid(str(project or ""))
         d = U.create_conversation(root, title="终端会话", project_id=_pid_d)
         conv = str((d or {}).get("id") or (d or {}).get("conversation_id") or "")
+    _this_msg_id = ""
     if conv:
-        U.append_message(root, conv, role="human", content=text)
+        _appended = U.append_message(root, conv, role="human", content=text)
+        # ★ 本轮消息的**唯一身份** (msg-xxxx): 后面按它排除, 不再按文本比 ✓
+        _this_msg_id = str((_appended or {}).get("id") or "").strip()
 
     import time as _time
 
     _t0 = _time.monotonic()
     _meta: dict[str, Any] = {"rounds": 0, "cmds": [], "elapsed": 0.0, "usage": {}}
-    prov = _provider()
+    # ★ 传 root ⇒ 读 `<root>/providers.json`。用 **try 回落** 保持与
+    #   「测试 monkeypatch 零参 `_provider`」的兼容（既有 5 个 dedup 测试就是这么注入的）。
+    try:
+        prov = _provider(root)
+    except TypeError:                       # 注入的是零参替身 ⇒ 按原签名调用
+        prov = _provider()
     if prov is None:
         return "（没配置 LLM provider —— 用 factory provider add 配一个, 我才能跟你对话。）", conv, _meta
     _meta.update(provider_info(prov))
 
     msgs = [{"role": "system", "content": _system_prompt(root, project=project)}]
-    msgs += (history or [])[-8:]
-    msgs.append({"role": "human", "content": text})
+    # ★ P0 修复（多轮上下文丢失）: 原来只吃调用方传进来的 history —— CLI 交互循环
+    #   每次都传 []，且服务重启后调用方也没有历史 ⇒ **上下文全丢，每轮都是新对话**。
+    #   权威来源应是**已落盘的会话**（U.messages），本函数开头刚 append 了本轮 human 消息。
+    _hist = [dict(m) for m in (history or [])]
+    if conv and not _hist:
+        _persisted = U.messages(root, conv) or []
+        # ★ 只排除**本轮刚追加的那一条** —— 按消息 ID 判身份, 不按文本 ✓
+        #   按文本比会误删"相同问题"的历史消息 (实测: 第 2 轮丢第 1 轮 human ✗)
+        if not _this_msg_id:
+            # 拿不到本轮 ID ⇒ 无法确定哪条是本轮 ⇒ **明确失败**, 不猜也不静默重复 ✓
+            raise RuntimeError(
+                f"无法确定本轮消息身份: conversation={conv!r} 的 append_message 未返回 id; "
+                f"为避免历史丢失/重复提交已中止本轮"
+            )
+        if not any(str(m.get("id") or "") == _this_msg_id for m in _persisted):
+            # 刚写进去却读不回来 ⇒ 持久化状态不明 ⇒ **明确失败** (不降级到文本比较 ✓)
+            raise RuntimeError(
+                f"本轮消息 {_this_msg_id} 已追加但读回时找不到 (conversation={conv!r}); "
+                f"持久化状态无法确认, 已中止本轮"
+            )
+        _hist = [
+            {"role": str(m.get("role") or ""), "content": str(m.get("content") or "")}
+            for m in _persisted
+            if str(m.get("id") or "") != _this_msg_id
+        ]
+    # 会话里存的是 human/assistant；送给 LLM 必须是 user/assistant
+    for _m in _hist[-16:]:
+        _r = _m.get("role")
+        _role = "user" if _r in ("human", "user") else ("assistant" if _r in ("assistant", "ai") else "")
+        if _role and _m.get("content"):
+            msgs.append({"role": _role, "content": _m["content"]})
+    msgs.append({"role": "user", "content": text})
 
     answer = ""
     for _round in range(_MAX_ROUNDS):
@@ -423,15 +564,41 @@ def chat_turn(root: Path | str, text: str, *, conv_id: str = "", history: list[d
         msgs.append({"role": "human", "content": "（命令结果）\n" + "\n".join(results) + "\n请据此回答我。"})
     import re as _re
 
-    # ★ RUN: 是给系统的指令, **不该露给用户** —— 行内的也清掉（保留命令本身, 用反引号包住）
+    # ★ RUN:/SESSION: 是给系统的指令, **不该露给用户** —— 但必须**先替换再删行**。
+    #   2026-11-21 修（空 answer 崩溃）: 原顺序是"先整行删掉 RUN:, 再对剩下的做替换"
+    #   ⇒ 模型若**整条回复只有 `RUN: project show X`**, 第一步就把内容全删光,
+    #     第二步正则再无内容可换 ⇒ answer = "" ⇒ append_message 抛
+    #     `ValueError: message content required` ⇒ 整个交互式 Shell 退出 ✗
+    #   现改为: 先在行内把 RUN:/SESSION: 换成中文交代, 再只删"纯指令行"。
+    _ran: list[str] = []
+
+    def _sub_run(m: "_re.Match[str]") -> str:
+        _cmd = m.group(1).strip()
+        if _cmd:
+            _ran.append(_cmd)
+        return f"（已跑 `factory {_cmd}`）" if _cmd else ""
+
+    # ① 行内/行首的 RUN: → 中文交代（SESSION: 同理, 只交代不执行）
+    answer = _re.sub(r"`?RUN:\s*`?([^`\n]+)`?", _sub_run, answer)
+    answer = _re.sub(r"`?SESSION:\s*`?([^`\n]+)`?", lambda m: f"（会话切到 `{m.group(1).strip()}`）", answer)
+    # ② 清掉残留的空壳行（替换后不该再剩纯指令行; 双保险）
     answer = "\n".join(ln for ln in answer.splitlines()
-                       if not ln.strip().startswith("RUN:")
-                       and not ln.strip().startswith("SESSION:")).strip()
-    #   清掉的同时**给个交代**（实测: 只删不留 ⇒ 出现"要不我换个写法再试："后面空着 ✗）
-    answer = _re.sub(r"`?RUN:\s*([^`\n]+)`?",
-                     lambda m: f"（已跑 `factory {m.group(1).strip()}`）", answer).strip()
+                       if ln.strip() and not ln.strip().startswith(("RUN:", "SESSION:"))).strip()
+
+    # ★ 2026-11-21（空响应兜底）: 真的什么都没有 ⇒ **不写空消息**, 但必须让用户看到
+    #   发生了什么 + 系统继续可用。绝不把工具输出当 assistant 正文拼进去（消息契约不允许）。
+    if not answer:
+        _rounds = int(_meta.get("rounds") or 0)
+        answer = _EMPTY_ANSWER_HINT.format(
+            rounds_suffix=f"（共 {_rounds} 轮）" if _rounds > 1 else "")
+        _meta["empty_answer"] = True
+        _meta["raw_answer"] = ""
     if conv:
-        U.append_message(root, conv, role="assistant", content=answer)
+        try:
+            U.append_message(root, conv, role="assistant", content=answer)
+        except Exception as exc:  # noqa: BLE001 — 持久化失败不该打断这一轮
+            # ★ 不吞异常: 记进 meta 供上层显示; 本轮回答仍然返回给用户
+            _meta["persist_error"] = f"{type(exc).__name__}: {exc}"
     _meta["elapsed"] = round(_time.monotonic() - _t0, 2)
     # 记一笔用量（平台的用量账本 —— 与执行侧同一本账, 不是我自己另记）
     try:

@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+
 #: skills.json 位置 (与 external_skills.load_external_skills 一致)
 def skills_file(root: str | Path) -> Path:
     return Path(root) / "skills" / "skills.json"
@@ -66,4 +67,4 @@ def index_prompt(root: str | Path | None, max_items: int = 24) -> str:
         return ""
 
 
-__all__ = ["list_skills", "index_prompt", "skills_file"]
+__all__ = ["index_prompt", "list_skills", "skills_file"]

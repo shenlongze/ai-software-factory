@@ -35,7 +35,11 @@ from typing import Any, cast
 
 import httpx
 
-from ai_factory_os.infrastructure.llm.provider import ProviderError, ProviderRequest, ProviderResponse
+from ai_factory_os.infrastructure.llm.provider import (
+    ProviderError,
+    ProviderRequest,
+    ProviderResponse,
+)
 
 #: OpenAI Chat Completions API 端点 (官方, 2026-08 稳定)
 DEFAULT_BASE_URL = "https://api.openai.com/v1/chat/completions"
@@ -86,12 +90,16 @@ class OpenAIProvider:
         client: httpx.Client | None = None,
         input_rate_per_1k: float | None = None,
         output_rate_per_1k: float | None = None,
+        extra_body: dict[str, Any] | None = None,
     ) -> None:
         self._api_key = api_key
         self._model = model
         self._base_url = base_url
         self._timeout = timeout
         self._client = client
+        # Provider 级扩展请求体 (如 ollama 的 reasoning_effort="none")。
+        # ★ 实例级: 只作用于本实例, 不跨 Provider 泄漏; 默认 None ⇒ 请求体不变 ✓
+        self._extra_body = extra_body
         # 成本估算费率可覆盖 (OpenAI 兼容端点如 DeepSeek 定价不同;
         # 缺省 gpt-4o 费率 — 仅估算, 非计费)
         self._input_rate_per_1k = (
@@ -207,6 +215,20 @@ class OpenAIProvider:
             "max_tokens": request.max_tokens,
             "messages": [{"role": "user", "content": request.task_context}],
         }
+        # Provider 级扩展参数 (实例级; 未配置 ⇒ 请求体与原行为一致 ✓)。
+        # 保护字段规则与 streaming._apply_extra_body 完全一致。
+        _extra = self._extra_body
+        if _extra is not None:
+            if not isinstance(_extra, dict):
+                raise ProviderError(
+                    f"extra_body 必须是 dict, 实际是 {type(_extra).__name__}"
+                )
+            _bad = sorted(set(_extra) & {"model", "messages", "stream", "max_tokens"})
+            if _bad:
+                raise ProviderError(
+                    f"extra_body 不得覆盖关键字段: {', '.join(_bad)}"
+                )
+            body.update(_extra)
         headers = {
             "Authorization": f"Bearer {key}",
             "content-type": "application/json",

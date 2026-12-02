@@ -331,21 +331,37 @@ class ModelCatalog:
         """Agent 侧查询: "哪个模型适合该任务" — v1 确定性候选生成器 (D5, 非智能推荐)。
 
         过滤: enabled=True + (control_plane 提供时 provider 在 ControlPlane
-        enabled) + required_capabilities 全命中 + max_cost_per_1k 成本上限 +
+        enabled) + **模型必须在该 Provider 声明的 models 里** +
+        required_capabilities 全命中 + max_cost_per_1k 成本上限 +
         min_context_window 上下文下限 + provider_id 定向。
         排序: 能力命中数降序 → cost (input_per_1k, 缺失视为 +inf) 升序 →
         model_id 字典序 (完全确定性)。
         score = 能力命中率 (命中数/要求数; 无要求 → None)。
         reasons 每条可解释 (能力命中/成本/上下文/placeholder 注明)。
-        min_quality 为 TaskRequirement 兼容预留参数, v1 无模型级质量分,
-        不参与过滤 (Router 阶段接入)。
+
+        ★ `min_quality` —— **NOT_IMPLEMENTED**（2026-11-22 F4 记）
+          本参数存在但**不参与任何过滤或排序**：
+            · 系统内没有权威的模型质量评分数据源（models.json 无 quality 字段，
+              usage 统计也不含按模型聚合的质量/成功率）
+            · 不允许用成本或模型名代替质量（那是伪造）
+          ⇒ 传非零值会**显式告警**（不静默忽略），行为与传 0.0 相同。
+          接入前提：先有可信质量数据源。
+
+        ★ 2026-11-22（N-20 修复）: 增加 **Provider 声明校验**。
         """
+        if min_quality and min_quality > 0.0:
+            # ★ 不静默忽略：明确告诉调用方这个参数当前无效
+            logger.warning(
+                "model_catalog.suggest: min_quality=%s 被忽略 —— "
+                "NOT_IMPLEMENTED（系统无权威模型质量评分数据源）", min_quality)
         required = list(required_capabilities or [])
         models = [
             m
             for m in self._data.models.values()
             if m.enabled and self._provider_enabled(m.provider_id)
         ]
+        # ★ N-20: 只保留目标 Provider **声明**了的模型
+        models = [m for m in models if self._is_declared(m.provider_id, m.model_id)]
         if provider_id is not None:
             models = [m for m in models if m.provider_id == provider_id]
         if required:
@@ -410,6 +426,38 @@ class ModelCatalog:
         if cp is None:
             return True
         return cp.is_enabled(provider_id)
+
+    def _is_declared(self, provider_id: str, model_id: str) -> bool:
+        """该模型是否在 **该 Provider 的 providers.json.models** 里（N-20）。
+
+        ★ 这是"运行时可选择"的唯一判据：
+          `providers.json.models` = Provider 声明能用的模型（运行时权威）
+          `models.json`           = 模型元数据目录（注册事实，≠ 可用）
+          Registered ≠ Provider Available —— 生产上 5 个孤儿模型就是反例。
+
+        control_plane 为 None（独立构造/测试）→ 无法校验，**不伪造通过**：
+          返回 True 保持旧行为，但调用方（Router）会在有 control_plane 时做真校验。
+          这是显式的兼容分支，不是静默放行 —— 有 docstring 与测试守着。
+        """
+        cp = self._control_plane
+        if cp is None:
+            return True
+        pc = cp.get_provider(provider_id)
+        if pc is None:
+            return False
+        return str(model_id) in [str(x) for x in (pc.models or [])]
+
+    def provider_declares(self, provider_id: str, model_id: str) -> bool:
+        """公开版声明校验（供 Router/调用方显式拒绝非法模型，不给静默替换）。"""
+        return self._is_declared(provider_id, model_id)
+
+    def declared_models(self, provider_id: str) -> list[str]:
+        """该 Provider 声明的模型列表（供错误信息列出可用值）。"""
+        cp = self._control_plane
+        if cp is None:
+            return []
+        pc = cp.get_provider(provider_id)
+        return [str(x) for x in ((pc.models if pc else None) or [])]
 
     def _cost_key(self, model_id: str) -> float:
         """suggest 排序用成本键: input_per_1k; 缺失 → +inf (排最后, 确定性)。"""

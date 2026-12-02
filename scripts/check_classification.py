@@ -365,7 +365,7 @@ def _selftest() -> int:
     """
     import tempfile
 
-    global SSOT, OS, SRC  # noqa: PLW0603 — 自检需在假树上跑, finally 还原
+    global SSOT, OS, SRC
     saved = SSOT, OS, SRC
     cases: list[tuple[str, bool]] = []
     try:

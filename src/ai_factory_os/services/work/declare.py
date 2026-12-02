@@ -149,7 +149,7 @@ def parse_entity_spec(items: list[str], allowed: set[str]) -> list[dict[str, Any
     return out
 
 
-def declare_module(                # noqa: N802 — 与 expand_module 同族命名
+def declare_module(
     module_title: str,
     *,
     desc: str = "",

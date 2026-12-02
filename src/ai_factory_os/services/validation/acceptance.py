@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import threading
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 _lock = threading.RLock()
 
@@ -40,7 +41,7 @@ _TRANSITIONS = {
 }
 
 #: 跨域查询钩子（由 bootstrap 注入；不注入 = 该校验跳过）
-Lookup = Callable[[Path | str, str], Optional[dict[str, Any]]]
+Lookup = Callable[[Path | str, str], dict[str, Any] | None]
 _hooks: dict[str, Callable[..., Any]] = {}
 
 
@@ -74,7 +75,7 @@ def _query(kind: str, root: Path | str, key: str) -> Any:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _file(root: Path | str) -> Path:
@@ -105,7 +106,7 @@ def _save(root: Path | str, data: dict[str, dict[str, Any]]) -> None:
 
 
 def _active_for_artifact(root: Path | str, artifact_id: str, version: int
-                         ) -> Optional[dict[str, Any]]:
+                         ) -> dict[str, Any] | None:
     """该 artifact+version 的当前 active acceptance（非 SUPERSEDED）。"""
     for acc in _load(root).values():
         if (str(acc.get("artifact_id") or "") == artifact_id
@@ -117,7 +118,7 @@ def _active_for_artifact(root: Path | str, artifact_id: str, version: int
 
 # ------------------------------------------------------------------ 读
 
-def get_acceptance(root: Path | str, acceptance_id: str) -> Optional[dict[str, Any]]:
+def get_acceptance(root: Path | str, acceptance_id: str) -> dict[str, Any] | None:
     return _load(root).get(acceptance_id)
 
 

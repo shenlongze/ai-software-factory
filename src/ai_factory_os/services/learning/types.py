@@ -25,7 +25,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 from uuid import uuid4
@@ -40,7 +40,7 @@ DEFAULT_HALF_LIFE_DAYS = 30.0
 
 def _now() -> str:
     """统一 UTC 时间戳 (与 Event 存储格式一致, 字符串排序 == 时间排序)。"""
-    return format_timestamp(datetime.now(timezone.utc))
+    return format_timestamp(datetime.now(UTC))
 
 
 def _new_id() -> str:
@@ -531,7 +531,7 @@ class ExperienceRecord(BaseModel):
         now 传 None 用当前 UTC 时间 (测试可注入固定时间戳做确定性断言)。
         """
         anchor = self.last_used or self.created_at
-        now_dt = parse_timestamp(now) if now is not None else datetime.now(timezone.utc)
+        now_dt = parse_timestamp(now) if now is not None else datetime.now(UTC)
         age_s = (now_dt - parse_timestamp(anchor)).total_seconds()
         return decay_freshness(max(age_s, 0.0), half_life_days * 86400.0)
 

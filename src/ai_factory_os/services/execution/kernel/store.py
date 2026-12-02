@@ -80,6 +80,8 @@ class _SectionStore(Generic[T]):
         try:
             from ai_factory_os.infrastructure.storage.entity_store import (
                 _entity_index,
+            )
+            from ai_factory_os.infrastructure.storage.entity_store import (
                 _load as _uc_load,
             )
             return _entity_index(_uc_load(self._root(), "entities"))

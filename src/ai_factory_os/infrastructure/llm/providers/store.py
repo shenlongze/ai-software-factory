@@ -109,7 +109,12 @@ class ProviderStore:
         return sorted(definitions, key=lambda d: d.id)  # type: ignore[return-value]
 
     def get_default(self) -> str | None:
-        """默认 Provider id; 未设置返回 None。"""
+        """**历史字段** —— 不再作为默认 Provider 的事实权威（P-054 收敛）。
+
+        ★ 架构裁决: 默认 Provider 唯一权威 = `providers.json.fallback_chain[0]`
+          （见 `LLMControlPlane.default_provider_id()`）。本方法保留只为**旧
+          catalog.json 文件仍能读**（不抛错），调用方**不应**再用它做默认判断。
+        """
         return self._read_all().get("default")
 
     # ------------------------------------------------------------------ 写
@@ -130,10 +135,15 @@ class ProviderStore:
         return True
 
     def save_default(self, provider_id: str) -> None:
-        """持久化默认 Provider id (覆盖原值)。"""
-        raw = self._read_all()
-        raw["default"] = provider_id
-        self._write_all(raw)
+        """**已弃用（P-054）** —— 默认 Provider 的写入权威是
+        `LLMControlPlane.set_fallback_chain()`（`providers.json`）。
+
+        ★ 保留本方法只为不破坏旧调用签名，实际**不再写 catalog.json.default**：
+          写两份就会出现"providers.json 更新成功、catalog 更新失败"的分叉。
+          ⇒ 这里只做**空操作**（历史字段保持原值, 不删不覆盖 ✓）。
+        """
+        _ = provider_id          # 有意不落盘: 默认值的唯一权威在 providers.json
+        return None
 
     def _write_all(self, data: dict) -> None:
         """原子写整库: 临时文件 + os.replace, 避免半写文件; 按 id 排序 (审计友好)。"""

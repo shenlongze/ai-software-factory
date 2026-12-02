@@ -30,12 +30,14 @@ API ───┘
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from ai_factory_os.services.conversation import understanding as pu
 from ai_factory_os.services.conversation.proposal import (
-    apply_operations, validate_proposal,
+    apply_operations,
+    validate_proposal,
 )
 
 # 延迟 import (避免顶层循环): llm_semantic_interpreter / build_llm_prompt 供默认语义解释
@@ -350,7 +352,8 @@ class ProductUnderstandingService:
         elif semantic:
             try:
                 from ai_factory_os.services.conversation.interpreter import (
-                    llm_semantic_interpreter as _llm)
+                    llm_semantic_interpreter as _llm,
+                )
                 self._interpreter = _llm
             except Exception:  # noqa: BLE001 — import 失败 → 确定性兜底
                 self._interpreter = _legacy_to_proposal(default_interpreter)
@@ -587,7 +590,10 @@ class ProductUnderstandingService:
 
 
 __all__ = [
-    "ConversationApplicationService", "ProductUnderstandingService",
-    "InterpretationResult", "Interpreter", "default_interpreter",
+    "ConversationApplicationService",
+    "InterpretationResult",
+    "Interpreter",
+    "ProductUnderstandingService",
     "_legacy_to_proposal",
+    "default_interpreter",
 ]

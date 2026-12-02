@@ -23,6 +23,14 @@ Core 零修改: 本包纯新增, 删除本包不影响 Factory 其余功能 (Rem
 from __future__ import annotations
 
 from .experience import ExperienceStore, ExperienceStoreError, GenerationExperience
+from .service import (
+    DEFAULT_GATES,
+    DEFAULT_STAGES,
+    ProductError,
+    ProductNotFoundError,
+    ProductService,
+)
+from .store import CorruptProductStoreError, ProductStore, ProductStoreError
 from .types import (
     ApprovalDecision,
     ApprovalGate,
@@ -34,16 +42,10 @@ from .types import (
     ProductWorkflow,
     WorkflowStatus,
 )
-from .service import (
-    DEFAULT_GATES,
-    DEFAULT_STAGES,
-    ProductError,
-    ProductNotFoundError,
-    ProductService,
-)
-from .store import CorruptProductStoreError, ProductStore, ProductStoreError
 
 __all__ = [
+    "DEFAULT_GATES",
+    "DEFAULT_STAGES",
     "ApprovalDecision",
     "ApprovalGate",
     "ApprovalRequest",
@@ -51,8 +53,6 @@ __all__ = [
     "ApprovalStatus",
     "Artifact",
     "CorruptProductStoreError",
-    "DEFAULT_GATES",
-    "DEFAULT_STAGES",
     "ExperienceStore",
     "ExperienceStoreError",
     "GenerationExperience",

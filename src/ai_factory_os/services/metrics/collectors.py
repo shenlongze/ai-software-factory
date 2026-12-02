@@ -17,11 +17,12 @@ Workflow 定义无项目维度, 恒为全局 (agents_total/definitions 为全局
 
 from __future__ import annotations
 
-from ai_factory_os.plugins.agents.registry import AgentRegistry
+from workflows.store import WorkflowStore
+
 from ai_factory_os.infrastructure.events.store import EventStore
+from ai_factory_os.plugins.agents.registry import AgentRegistry
 from ai_factory_os.services.execution.runtime.store import RuntimeStore
 from ai_factory_os.services.work.store import TaskStore
-from workflows.store import WorkflowStore
 
 from .calculators import (
     calculate_agent_metrics,

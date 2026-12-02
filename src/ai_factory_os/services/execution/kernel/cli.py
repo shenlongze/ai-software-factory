@@ -31,17 +31,15 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.infrastructure.events.types import EventType
 from ai_factory_os.infrastructure.events.store import EventStore
-
-from . import events as exec_events
-from .agent_runtime import AgentRuntime
-from .experience import ExperienceRecorder
+from ai_factory_os.infrastructure.events.types import EventType
+from ai_factory_os.infrastructure.llm.provider import ProviderRegistry
 from ai_factory_os.services.execution.types import (
     AgentInstance,
     ExecutionRequest,
@@ -51,7 +49,10 @@ from ai_factory_os.services.execution.types import (
 from ai_factory_os.services.governance import ApprovalRuntimeError
 from ai_factory_os.services.governance.service import ApprovalGate as _GovApprovalGate
 from ai_factory_os.services.governance.store import ApprovalStore
-from ai_factory_os.infrastructure.llm.provider import ProviderRegistry
+
+from . import events as exec_events
+from .agent_runtime import AgentRuntime
+from .experience import ExperienceRecorder
 from .store import ExecStore
 
 DEFAULT_ROOT = Path.home() / ".factory"
@@ -107,43 +108,98 @@ def _import_llm_control_module() -> Any:
     raise ImportError("LLMControlPlane unavailable (infrastructure.llm.providers.control_plane)")
 
 
-def _default_provider_id() -> str:
-    """默认 provider id: ControlPlane 选中 (providers.json enabled+key) → 回退 anthropic.
+def _default_provider_id(root: Path | str | None = None) -> str | None:
+    """默认 provider id: 由**调用方 root** 的 providers.json 决定 —— 返回 None 表示无可用者。
 
-    S10-031 (First User Release): exec run 未显式 --provider 时, 用用户配置的
-    provider (如 deepseek), 而非硬编码 anthropic — 用户 init 配置即生效。
+    ★ 2026-11-22（P-069 修复）:
+      原来 `LLMControlPlane()` **无参构造** ⇒ 永远读 `~/.factory/providers.json`，
+      **完全无视调用方的 `--root`**；且失败时 `or "anthropic"` 把默认值硬编码成
+      anthropic ⇒ 隔离运行会拿生产配置、配置坏了会静默换 provider ✗
+      现在:
+        · 传 root ⇒ 读 `<root>/providers.json`
+        · 传 None ⇒ 读生产（仅兼容旧调用者；CLI 一律传 root）
+        · 无可用 provider / 配置读取失败 ⇒ 返回 **None**，由调用方明确报错
+      注意: 这里不再有任何隐式 provider 回退。显式选择 anthropic 仍然合法
+      （那是用户的意图，由 Provider 专用适配分支处理，见 _provider_registry）。
     """
     try:
-        return _import_llm_control_module().LLMControlPlane().selected_provider_id() or "anthropic"
-    except Exception:  # noqa: BLE001 — 失败安全: ControlPlane 不可用 → 默认 anthropic
-        return "anthropic"
+        mod = _import_llm_control_module()
+        if root is not None:
+            plane = mod.LLMControlPlane(Path(root) / "providers.json")
+        else:
+            plane = mod.LLMControlPlane()
+        return plane.selected_provider_id()
+    except Exception:  # noqa: BLE001 — 配置不可读 ⇒ 无默认（调用方必须明确失败）
+        return None
+
+
+# ------------------------------------------------------------------ 统一路由入口
+
+def _route_for_execution(root: Path | str | None = None,
+                         explicit_provider: str | None = None,
+                         explicit_model: str | None = None,
+                         required_capabilities: list[str] | None = None) -> Any:
+    """调统一路由 `LLMRouter.route()` → `RouteDecision`（执行层唯一决策来源）。
+
+    ★ 2026-11-22（R-01 架构裁决）: 所有执行入口必须经此处拿决策，
+      **不得**再用 `selected_provider_id()` / `models[0]` 自行挑选。
+
+    返回 None 表示路由未产出决策（没有可用 provider）——
+      调用方必须把它转成明确错误，不能隐式兜底到任何 provider。
+
+    失败语义: L1 显式指定非法 ⇒ 抛 `UserExplicitError`（由调用方转为明确错误）。
+    """
+    from ai_factory_os.infrastructure.llm.providers.model_catalog import ModelCatalog
+    from ai_factory_os.infrastructure.llm.providers.router import LLMRouter
+
+    llm_control = _import_llm_control_module()
+    if root is not None:
+        _root = Path(root)
+        plane = llm_control.LLMControlPlane(_root / "providers.json")
+        _models_file = _root / "models.json"
+    else:
+        plane = llm_control.LLMControlPlane()
+        from ai_factory_os.infrastructure.llm.providers.control_plane import (
+            LLMControlPlane as _CP,
+        )
+        _models_file = Path(plane._providers_file).parent / "models.json"  # noqa: SLF001
+
+    catalog = (ModelCatalog(_models_file, control_plane=plane)
+               if _models_file.is_file() else None)
+    router = LLMRouter(control_plane=plane, model_catalog=catalog)
+    return router.route(
+        explicit_provider=explicit_provider or None,
+        explicit_model=explicit_model or None,
+        required_capabilities=required_capabilities or None,
+    )
 
 
 # ------------------------------------------------------------------ 装配点
 
-def _provider_registry() -> ProviderRegistry:
+def _provider_registry(root: Path | str | None = None,
+                       decision: Any = None) -> ProviderRegistry:
     """Provider 注册表装配点 (延迟 import; 测试 monkeypatch 注入 mock)。
 
-    S10-023 (Phase 3): 装配优先级 ControlPlane > legacy registry > fallback。
-    1. LLMControlPlane (providers.json) 选中 provider (selected_provider_id)
-       → resolve_runtime_config → 构造对应 Adapter 注册:
-       deepseek/openai/ollama → OpenAIProvider (OpenAI 兼容端点);
-       anthropic → AnthropicProvider。Adapter 的 provider_id 类属性硬编码
-       (openai/anthropic), 装配时实例级覆盖为配置的 provider id — 不改
-       openai.py/anthropic.py, registry.get(配置 id) 命中, usage 记录正确。
-    2. 未命中 (无 providers.json / enabled 无 key / 全 disabled) → 回退 legacy
-       default_registry() (anthropic+openai, 回归保护)。
-    3. 异常安全: ControlPlane import 失败 (factory-console 包名带连字符, 仅经
-       importlib 可加载, 依赖 PYTHONPATH 挂仓库根) / providers.json 损坏 /
-       装配异常 → 一律回退不抛。
+    ★ 2026-11-21 修（隔离缺陷）: root 非空时读 `<root>/providers.json`。
+
+    ★ 2026-11-22（R-01）: 新增 `decision` 参数 —— 传入 `RouteDecision` 时，
+      **模型由路由决定**，不再取 `models[0]`。
+      原来这里只按 `selected_provider_id()` + `resolve_runtime_config()` 装配，
+      装配出的 model 永远是 providers.json 里声明的第一个 ⇒ 路由结论被丢弃 ✗
+      现在 `resolve_runtime_config(pid, decision.model_id)` 会做归属校验，
+      不属于该 Provider 则返回 None ⇒ 走下面明确的失败分支，不静默换模型。
     """
     try:
 
         llm_control = _import_llm_control_module()
-        plane = llm_control.LLMControlPlane()
-        pid = plane.selected_provider_id()
+        if root is not None:
+            plane = llm_control.LLMControlPlane(Path(root) / "providers.json")
+        else:
+            plane = llm_control.LLMControlPlane()
+        pid = getattr(decision, "provider_id", None) or plane.selected_provider_id()
+        _mid = getattr(decision, "model_id", None)
         if pid is not None:
-            cfg = plane.resolve_runtime_config(pid)
+            cfg = plane.resolve_runtime_config(pid, model_id=_mid)
             if cfg:
                 registry = ProviderRegistry()
                 if pid == "anthropic":
@@ -171,7 +227,11 @@ def _provider_registry() -> ProviderRegistry:
                         "base_url": cfg.get("base_url") or DEFAULT_BASE_URL,
                         "input_rate_per_1k": cfg.get("input_rate_per_1k"),
                         "output_rate_per_1k": cfg.get("output_rate_per_1k"),
+                        "extra_body": cfg.get("extra_body"),
                     }
+                    # ★ B1 修复: 超时随配置走 (未配置 ⇒ 不传, 沿用 Adapter 默认 120s)
+                    if cfg.get("timeout_s"):
+                        kwargs["timeout"] = float(cfg["timeout_s"])
                     if pid == "ollama":
                         kwargs["api_key"] = "ollama"  # 本地占位 (同 workflow_runner)
                     else:
@@ -241,16 +301,41 @@ def cmd_exec_run(root: Path, args: Any) -> dict:
         except Exception:  # noqa: BLE001 — 技能读取失败不影响执行
             pass
         agent = AgentInstance(id=agent_id, skills=agent_skills)
+        # ★ 2026-11-22（R-01）: **先路由，再装配**。
+        #   路由是所有执行入口的唯一决策权威；Runtime 不得独立选 model。
+        _explicit = getattr(args, "provider", None)
+        _explicit_model = getattr(args, "model", None)
         try:
-            registry = _provider_registry()
-            provider_id = getattr(args, "provider", None) or _default_provider_id()
+            _decision = _route_for_execution(root, _explicit, _explicit_model)
+        except Exception as exc:  # noqa: BLE001 — 路由失败 ⇒ 明确失败，不隐式兜底
+            return _error(f"routing failed: {type(exc).__name__}: {exc}", exit_code=1)
+        if _decision is None:
+            return _error(
+                "no usable provider/model: 该 root 下没有可路由的 Provider"
+                "（检查 providers.json 的 enabled / api_key_ref，或显式给 --provider）",
+                exit_code=1)
+        try:
+            registry = _provider_registry(root, decision=_decision)
+            provider_id = _decision.provider_id
             provider = registry.get(provider_id)
         except ImportError:
             return _error("provider registry unavailable (factory-exec providers 缺失)", exit_code=1)
         if provider is None:
+            # 路由给了 provider/model，但装配不出来 ⇒ 失败关闭（绝不换成别的模型）
+            _pc_enabled = None
+            try:
+                from ai_factory_os.infrastructure.llm.providers.control_plane import (
+                    LLMControlPlane as _CP,
+                )
+                _cfg = _CP(Path(root) / "providers.json").get_provider(provider_id)
+                _pc_enabled = None if _cfg is None else bool(_cfg.enabled)
+            except Exception:  # noqa: BLE001 — 诊断失败不影响主错误
+                _pc_enabled = None
+            _why = ("已禁用（factory provider enable 启用）" if _pc_enabled is False
+                    else f"无法装配 provider={provider_id!r} model={_decision.model_id!r}"
+                         f"（model 可能不在该 Provider 的 models 里）")
             return _error(
-                f"provider not found: {provider_id} "
-                f"(available: {registry.ids()})",
+                f"provider {provider_id!r} {_why} (available: {registry.ids()})",
                 exit_code=1,
             )
         capabilities = list(getattr(employee, "capabilities", None) or [])
@@ -262,6 +347,12 @@ def cmd_exec_run(root: Path, args: Any) -> dict:
             input={
                 "project_dir": str(project_dir),
                 "provider_id": provider.provider_id,
+                # ★ 2026-11-22（R-01）: 路由决策的 model 与 decision_id 一起传给执行体。
+                #   执行体（含 hermes 子进程）**不得**自行换模型；
+                #   decision_id 供执行记录关联"这次调用按哪个决策发的"。
+                "model_id": _decision.model_id or "",
+                "decision_id": _decision.decision_id or "",
+                "routing_policy": _decision.routing_policy or "",
                 "employee_id": getattr(employee, "id", "") or "",
                 "capabilities": capabilities,
             },
@@ -274,6 +365,9 @@ def cmd_exec_run(root: Path, args: Any) -> dict:
             validation_command=getattr(args, "test_cmd", None),
             artifacts_dir=store.dir,
             experience=experience,
+            # ★ 2026-11-21: 接入审批门 —— 否则 patch 生成后无人建审批记录，
+            #   工作区文件永远不落地（approved gate 形同虚设）
+            approval_gate=_approval_gate(root, logger),
         )
         result = runtime.execute(request, employee=employee, agent_instance=agent)
 
@@ -467,7 +561,7 @@ def _decide(root: Path, args: Any, decision: str) -> dict:
     return {
         "ok": True,
         "command": f"approval {decision}",
-        "approval": record.to_dict(),
+        "approval": _rec_as_dict(record),
         "event_seq": event_seq,
         "exit_code": 0,
     }
@@ -512,7 +606,13 @@ def cmd_exec_approval_apply(root: Path, args: Any) -> dict:
             if not Path(target).is_dir():
                 return _error(f"target project dir not found: {target}", exit_code=1)
             _git_apply(Path(target), patch_path)
-            record = gate.apply(args.id, target=target)      # 治理域: 标记 applied
+            _applied = gate.apply(args.id, target=target)    # 治理域: 标记 applied
+            # ★ 2026-11-21: apply() 只返回 {ok, approval_id, applied_at}（无 id）
+            #   ⇒ 展示层 `ap['id']` 会 KeyError。回读完整记录，拿不到就用返回值。
+            try:
+                record = gate.store.get(args.id) or _applied
+            except Exception:  # noqa: BLE001 — 回读失败不影响"已应用"这一事实
+                record = _applied
         except ApprovalRuntimeError as exc:
             code = 7 if "not found" in str(exc) else 1
             return _error(str(exc), exit_code=code)
@@ -521,11 +621,28 @@ def cmd_exec_approval_apply(root: Path, args: Any) -> dict:
     return {
         "ok": True,
         "command": "approval apply",
-        "approval": record.to_dict(),
+        # ★ 2026-11-21 修: `record` 来自 governance ApprovalGate，可能是 **dict**
+        #   （实测 `error: AttributeError: 'dict' object has no attribute 'to_dict'`
+        #    ⇒ apply 明明成功落盘、命令却报错 ⇒ 用户以为失败）。两种形态都接受。
+        "approval": _rec_as_dict(record),
         "patch_lines": len(patch_text.splitlines()),
         "event_seq": event_seq,
         "exit_code": 0,
     }
+
+
+def _rec_as_dict(record: Any) -> dict:
+    """审批记录 → dict（★ 2026-11-21: governance ApprovalGate 可能返回 **dict** 而非对象
+    —— 实测 approve/apply 成功落库却因 `record.to_dict()` 抛 AttributeError 报错，
+    用户以为失败。两种形态都接受，拿不到就返回 {}（不因展示失败谎报错误）。"""
+    if isinstance(record, dict):
+        return record
+    if hasattr(record, "to_dict"):
+        try:
+            return dict(record.to_dict())
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
 
 
 def _approval_dict_with_bundle(store: ExecStore, record: Any) -> dict:
@@ -533,10 +650,10 @@ def _approval_dict_with_bundle(store: ExecStore, record: Any) -> dict:
 
     无关联证据包 → bundle_id "" (兼容非 backlog 审批/旧数据, 不伪造)。
     """
-    data = record.to_dict()
+    data = _rec_as_dict(record)
     try:
         req = store.get_request(str(record.request_id or ""))
-        data["bundle_id"] = str(((req.input or {}).get("evidence_bundle_id") or "")) if req is not None else ""
+        data["bundle_id"] = str((req.input or {}).get("evidence_bundle_id") or "") if req is not None else ""
     except Exception:  # noqa: BLE001 — 交叉引用失败安全
         data["bundle_id"] = ""
     return data
@@ -593,7 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--requirement", default="", help="验收标准/约束")
     p_run.add_argument("--employee", default=None, help="员工 ID (org store 解析)")
     p_run.add_argument("--agent", default=None, help="Agent 实例 ID (默认 developer-1)")
-    p_run.add_argument("--provider", default=None, help="Provider id (默认 anthropic)")
+    p_run.add_argument("--provider", default=None, help="Provider id（缺省由统一路由决定）")
     p_run.add_argument("--test-cmd", default=None, help="沙箱内测试命令 (验证)")
 
     p_status = sub.add_parser("status", help="执行结果清单/详情")

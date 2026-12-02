@@ -11,11 +11,18 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from ai_factory_os.contracts.governance import Verdict, VerdictKind
+from ai_factory_os.contracts.governance import (
+    GateState,
+    Verdict,
+    VerdictKind,
+    is_approved_gate_state,
+    normalize_gate_state,
+)
 
 from .rules import classify_risk, normalize_decision
 from .store import ApprovalRecord, ApprovalStore
@@ -35,7 +42,7 @@ def _new_id(prefix: str = "APR") -> str:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class ApprovalGate:
@@ -60,13 +67,17 @@ class ApprovalGate:
             if rec is None:
                 return Verdict(allowed=False, kind=VerdictKind.DENY,
                                reason=f"审批不存在: {aid}", subject_ref=aid)
-            if rec.decision == "pending":
+            state = normalize_gate_state(rec.decision)
+            if state is GateState.PENDING:
                 return Verdict(allowed=False, kind=VerdictKind.APPROVAL,
                                reason="待人工审批", subject_ref=aid,
                                meta=(("risk_level", rec.risk_level),))
-            if rec.decision == "rejected":
+            if state is GateState.REJECTED:
                 return Verdict(allowed=False, kind=VerdictKind.DENY,
                                reason="已拒绝", subject_ref=aid)
+            if state is not GateState.APPROVED:
+                return Verdict(allowed=False, kind=VerdictKind.DENY,
+                               reason=f"未知审批状态: {rec.decision!r}", subject_ref=aid)
         return Verdict(allowed=True, kind=VerdictKind.ALLOW, subject_ref=aid)
 
     # ------------------------------------------------------------------ request
@@ -97,7 +108,8 @@ class ApprovalGate:
             subject_id=subject_id,
             artifact_ids=list(artifact_ids or []),
             requested_by=requested_by,
-            history=[{"from": None, "to": "pending", "actor": requested_by, "at": now, "note": "created"}],
+            history=[{"from": None, "to": GateState.PENDING.value,
+                      "actor": requested_by, "at": now, "note": "created"}],
         )
         self._store.save(rec)
         return rec
@@ -117,7 +129,8 @@ class ApprovalGate:
         rec = self._store.get(approval_id)
         if rec is None:
             raise ApprovalRuntimeError(f"审批不存在: {approval_id}")
-        if rec.decision != "pending":
+        current = normalize_gate_state(rec.decision)
+        if current is not GateState.PENDING:
             raise ApprovalRuntimeError(f"审批已终态: {approval_id} ({rec.decision})")
         # ★ 2026-09-15 合并（自老区）: requester ≠ approver —— Agent 不能自批
         if rec.requested_by and decided_by and rec.requested_by == decided_by:
@@ -128,10 +141,10 @@ class ApprovalGate:
         rec.decided_by = decided_by
         rec.comment = comment
         rec.decided_at = now
-        rec.history.append({"from": "pending", "to": d, "actor": decided_by,
+        rec.history.append({"from": current.value, "to": d, "actor": decided_by,
                             "at": now, "note": comment or ""})
         self._store.save(rec)
-        if d == "approved" and on_approved is not None:
+        if d == GateState.APPROVED.value and on_approved is not None:
             on_approved(rec)
         return rec
 
@@ -142,7 +155,7 @@ class ApprovalGate:
         rec = self._store.get(approval_id)
         if rec is None:
             raise ApprovalRuntimeError(f"审批不存在: {approval_id}")
-        if rec.decision != "approved":
+        if not is_approved_gate_state(rec.decision):
             raise ApprovalRuntimeError(f"未批准不可应用: {approval_id} ({rec.decision})")
         if rec.applied:
             raise ApprovalRuntimeError(f"已应用（幂等拒绝）: {approval_id}")
@@ -159,7 +172,11 @@ class ApprovalGate:
     def list(self, status: str | None = None) -> list[ApprovalRecord]:
         recs = self._store.list_all()
         if status:
-            recs = [r for r in recs if r.decision == status]
+            wanted = normalize_gate_state(status)
+            if wanted is None:
+                return []
+            recs = [r for r in recs
+                    if normalize_gate_state(r.decision) is wanted]
         return recs
 
 

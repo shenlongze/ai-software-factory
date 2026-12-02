@@ -19,16 +19,17 @@ from .provider import (
     ProviderConfig,
     ProviderStatus,
 )
-from .routing import ROUTE_LAYERS, RouteDecision, RouteLayer, RouteRequest
+from .routing import ROUTE_LAYERS, RouteDecision, RouteLayer, RouteRequest, new_decision_id
 
 __all__ = [
     "API_KEY_REF_PREFIX",
     "PROVIDER_STATUSES",
+    "ROUTE_LAYERS",
     "ModelSpec",
     "ProviderConfig",
     "ProviderStatus",
-    "ROUTE_LAYERS",
     "RouteDecision",
+    "new_decision_id",
     "RouteLayer",
     "RouteRequest",
 ]

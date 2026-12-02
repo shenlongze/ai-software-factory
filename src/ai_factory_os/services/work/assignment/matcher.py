@@ -15,13 +15,14 @@
 """
 
 from __future__ import annotations
+
 import sys
+from collections.abc import Iterable
 
-from typing import Iterable
-
-from ai_factory_os.plugins.agents.types import Agent, AgentStatus
-from ai_factory_os.plugins.agents.registry import AgentRegistry
 from workflows.types import WorkflowStep
+
+from ai_factory_os.plugins.agents.registry import AgentRegistry
+from ai_factory_os.plugins.agents.types import Agent, AgentStatus
 
 
 class AgentMatcher:

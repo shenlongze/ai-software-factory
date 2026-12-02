@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -112,7 +112,7 @@ class ApprovalStore:
 
     def save(self, record: ApprovalRecord) -> None:
         if not record.created_at:  # 兼容旧 pydantic 模型（created_at 必填 datetime）
-            record.created_at = datetime.now(timezone.utc).isoformat()
+            record.created_at = datetime.now(UTC).isoformat()
         records = self._read_all()
         records[record.id] = record.to_dict()
         self._write(records)

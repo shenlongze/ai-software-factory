@@ -17,9 +17,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from ai_factory_os.contracts.governance import is_approved_gate_state
 
 from .store import ApprovalStore
 
@@ -41,16 +43,8 @@ POLICIES: dict[str, dict[str, Any]] = {
 #: Agent 不能批准（approver 必须是 human; Agent 只可 request）
 AGENT_APPROVERS: set[str] = set()
 
-#: 旧数据用大写 decision（APPROVED / PENDING / REJECTED）; 新记录用小写 —— 比较时统一
-_APPROVED = "approved"
-
-
 def _now_epoch() -> float:
-    return datetime.now(timezone.utc).timestamp()
-
-
-def _norm(decision: Any) -> str:
-    return str(decision or "").strip().lower()
+    return datetime.now(UTC).timestamp()
 
 
 def _store(root: Path | str) -> ApprovalStore:
@@ -84,7 +78,7 @@ def check_governance(root: Path | str, production_run_id: str, *,
                 if str(getattr(r, "request_id", "") or "") == production_run_id
                 or str(getattr(r, "subject_id", "") or "") == production_run_id]
         for r in recs:
-            if _norm(r.decision) == _APPROVED:
+            if is_approved_gate_state(r.decision):
                 approved = r
         if approved is None:
             missing.append("approval")
@@ -100,11 +94,18 @@ def check_governance(root: Path | str, production_run_id: str, *,
                 except (ValueError, TypeError):
                     missing.append("approval_expired")
     allowed = len(missing) == 0
+    approval_projection = approved.to_dict() if approved is not None else None
+    if approval_projection is not None:
+        # ApprovalRecord.to_dict() uses the domain field name ``id`` while the
+        # downstream Release/Rollback contract names the reference
+        # ``approval_id``.  Expose the canonical reference without duplicating
+        # or replacing the underlying record.
+        approval_projection["approval_id"] = approved.id
     return {"allowed": allowed,
             "reason": "" if allowed else f"缺少: {', '.join(missing)}",
             "policy_id": action, "policy": policy,
             "missing": missing,
-            "approval": approved.to_dict() if approved is not None else None,
+            "approval": approval_projection,
             "approval_expired": approved_expired}
 
 
@@ -132,7 +133,7 @@ def release(root: Path | str, production_run_id: str, *, released_by: str = "rel
         missing.append("evaluation")
     # approval（含 artifact 一致性: Artifact 变了旧 Approval 失效）
     rec = _store(root).get(approval_id) if approval_id else None
-    if rec is None or _norm(rec.decision) != _APPROVED:
+    if rec is None or not is_approved_gate_state(rec.decision):
         missing.append("approval")
     elif set(getattr(rec, "artifact_ids", []) or []) != set(run.get("artifacts", []) or []):
         missing.append("approval_stale")

@@ -17,9 +17,12 @@ from __future__ import annotations
 import json
 import threading
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from ai_factory_os.contracts.governance import is_approved_gate_state
 
 #: 跨域注入点（bootstrap 装配时填充; 见 bootstrap/wiring.py）
 #: ★ 2026-09-15 破环2: 本模块原先 `from .governance_service import get_approval` ——
@@ -92,7 +95,7 @@ INVARIANTS: dict[str, str] = {
 # ------------------------------------------------------------------ 存储
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _artifacts_dir(root: Path | str) -> Path:
@@ -148,8 +151,10 @@ def _resolve_project_by_exs(root: Path | str, exs_id: str) -> str:
             return ""
         from ai_factory_os.infrastructure.storage.entity_store import (
             _entity_index,
-            _load as _uc_load,
             resolve_entity_project,
+        )
+        from ai_factory_os.infrastructure.storage.entity_store import (
+            _load as _uc_load,
         )
         return resolve_entity_project(tid, _entity_index(_uc_load(root, "entities")))
     except Exception:  # noqa: BLE001 — 失败安全 ✓
@@ -454,7 +459,7 @@ def apply_artifact(
                     raise RuntimeError("get_approval 未装配（bootstrap.wiring）")
                 for aid_ in art["approval_ids"]:
                     ap_ = _get_appr(root, aid_)
-                    if ap_ and ap_.get("decision") == "APPROVED":
+                    if ap_ and is_approved_gate_state(ap_.get("decision")):
                         approval = {"approval_id": aid_, "state": "APPROVED",
                                     "decided_by": ap_.get("decided_by")}
                         break

@@ -36,9 +36,10 @@ import json
 import os
 import tempfile
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
 from ai_factory_os.services.conversation import scoped_facts as _scoped  # ★ 刀2: 分层同步
 
 # ------------------------------------------------------------------ 常量/注册表
@@ -79,7 +80,7 @@ _lock = threading.RLock()
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _new_id(prefix: str) -> str:
@@ -301,7 +302,7 @@ def set_location(root: Path | str, conv_id: str, *, intent: str = "",
 
     落在会话的 `location` 字段（与已有的 project_id/created_by 并列）。
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     def _apply(doc: dict[str, Any]) -> None:
         doc["location"] = {
@@ -310,7 +311,7 @@ def set_location(root: Path | str, conv_id: str, *, intent: str = "",
             "proposer": proposer,
             "suggested_role": suggested_role,
             "missing": list(missing or []),        # ★ 还缺什么（要问用户的）
-            "located_at": datetime.now(timezone.utc).isoformat(),
+            "located_at": datetime.now(UTC).isoformat(),
         }
         if project_id:
             doc["project_id"] = project_id
@@ -644,13 +645,27 @@ def build_context(root: Path | str, conv_id: str, *, recent_messages: int = 8,
 
 
 __all__ = [
-    "FACT_TYPES", "FACT_STATUSES", "CONV_STATUSES", "ACTIVE_STATUSES",
+    "ACTIVE_STATUSES",
+    "CONV_STATUSES",
+    "FACT_STATUSES",
+    "FACT_TYPES",
     "MUTABLE_STATUSES",
-    "build_fact", "identity_key", "normalize_content",
-    "create_conversation", "get_conversation", "conversations",
-    "append_message", "messages", "close_conversation",
-    "upsert_fact", "transition_fact", "list_facts", "get_fact",
-    "understanding_version", "understanding_snapshot", "build_context",
+    "append_message",
+    "build_context",
+    "build_fact",
+    "close_conversation",
+    "conversations",
+    "create_conversation",
+    "get_conversation",
+    "get_fact",
+    "identity_key",
+    "list_facts",
+    "messages",
+    "normalize_content",
+    "transition_fact",
+    "understanding_snapshot",
+    "understanding_version",
+    "upsert_fact",
 ]
 
 
@@ -699,7 +714,7 @@ def move_conv_to_project(root: Path | str, conv_id: str,
         #   ★ 顺序安全: 先写 dst（os.replace 原子）再删 src ⇒ 中途失败也不会丢数据。
         try:
             src.unlink()
-        except OSError:  # noqa: BLE001 — 删源失败不致命（下次 move 幂等再试）
+        except OSError:
             pass
         return True
     except (OSError, ValueError) as exc:

@@ -112,9 +112,9 @@ def gateway_execute(
     task = str(task or "").strip()
     if not task:
         return {"ok": False, "error": "任务为空", "task_id": ""}
+    from . import executor as _exec
     from .registry import build_registry
     from .task_registry import ExternalTaskRegistry
-    from . import executor as _exec
 
     # 1) 选执行器
     executor_id, host_agent = _pick_executor(data_dir, agent_id, task, project_id)

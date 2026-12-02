@@ -36,7 +36,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ai_factory_os.services.execution.repo_index import RepositoryIndex, RepositoryIndexer, module_of
+from ai_factory_os.services.execution.repo_index import (
+    RepositoryIndex,
+    RepositoryIndexer,
+    module_of,
+)
 
 # ================================================================ 常量
 
@@ -141,7 +145,7 @@ class ModuleIntelligence:
     def __init__(self, index: RepositoryIndex) -> None:
         self._index = index
 
-    def build_module_map(self, dependencies: list["FileDependency"]) -> list[ModuleEntry]:
+    def build_module_map(self, dependencies: list[FileDependency]) -> list[ModuleEntry]:
         """文件聚合 → 模块列表 (按模块名排序; 职责启发式 + 跨模块引用文件数)。"""
         by_module: dict[str, list[str]] = {}
         for f in self._index.files:
@@ -162,7 +166,7 @@ class ModuleIntelligence:
         return entries
 
     def related_files(
-        self, module: str, module_map: list[ModuleEntry], dependencies: list["FileDependency"]
+        self, module: str, module_map: list[ModuleEntry], dependencies: list[FileDependency]
     ) -> list[str]:
         """模块相关文件: 同模块文件 + 跨模块引用文件 (依赖/被依赖)。"""
         same = sorted(self._index.module_map.get(module, []))
@@ -176,7 +180,7 @@ class ModuleIntelligence:
 
 
 def _module_cross_refs(
-    by_module: dict[str, list[str]], dependencies: list["FileDependency"]
+    by_module: dict[str, list[str]], dependencies: list[FileDependency]
 ) -> dict[str, int]:
     """模块 → 跨模块依赖文件数 (来自其他模块的依赖边; 模块耦合度)。"""
     counts: dict[str, int] = {}
@@ -887,7 +891,7 @@ class RepositoryIntelligence:
 
     # ------------------------------------------------------------ 分析
 
-    def analyze(self) -> "RepositoryIntelligence":
+    def analyze(self) -> RepositoryIntelligence:
         """全量分析 (幂等; 重复调用零副作用)。"""
         if self._analyzed:
             return self

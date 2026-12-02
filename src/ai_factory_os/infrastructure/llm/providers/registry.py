@@ -31,8 +31,8 @@ from .events import (
     record_provider_removed,
     record_provider_selected,
 )
-from .types import ProviderDefinition, ProviderStatus
 from .store import ProviderStore
+from .types import ProviderDefinition, ProviderStatus
 
 
 class ProviderRegistryError(Exception):
@@ -97,12 +97,24 @@ class ProviderRegistry:
         return definition, ev
 
     def set_default(self, provider_id: str) -> tuple[ProviderDefinition, Event | None]:
-        """持久化默认 Provider; 未注册抛 ProviderNotFoundError; 发
-        provider.selected (stage=default)。"""
+        """设置默认 Provider; 未注册抛 ProviderNotFoundError; 发
+        provider.selected (stage=default)。
+
+        ★ P-054: 默认值的**唯一权威**是 `providers.json.fallback_chain[0]`,
+          所以这里写 ControlPlane（而不是 catalog.json.default）。两步都成功
+          才算成功 → 不存在"一边成功一边失败"的分叉 ✓。
+        """
         definition = self.get(provider_id)
         if definition is None:
             raise ProviderNotFoundError(f"provider not found: {provider_id}")
-        self._store.save_default(provider_id)
+        # 唯一写入入口: providers.json 的降级链首位
+        from ai_factory_os.infrastructure.llm.providers.control_plane import (
+            LLMControlPlane,
+        )
+
+        plane = LLMControlPlane(self._store.dir.parent / "providers.json")
+        old = [p for p in (plane.fallback_chain() or []) if p != provider_id]
+        plane.set_fallback_chain([provider_id, *old])
         ev = record_provider_selected(
             self._logger, provider_id=provider_id,
             model=(definition.models[0] if definition.models else None),
@@ -155,11 +167,37 @@ class ProviderRegistry:
     # ------------------------------------------------------------------ 默认选择
 
     def default(self) -> ProviderDefinition | None:
-        """默认 Provider 定义; 未设置/默认引用已移除 → None (自动失效, 不抛错)。"""
-        provider_id = self._store.get_default()
+        """默认 Provider 定义（P-054 收敛）。
+
+        ★ 事实来源: `providers.json.fallback_chain[0]` —— **不再**读
+          `catalog.json.default`（历史字段, 不作权威）。
+
+        路径推导: store 指向 `<root>/providers/catalog.json` ⇒ 兄弟文件
+        `<root>/providers.json`（即 ControlPlane 的权威文件）。
+        未设置 / 链空 / 默认引用已移除 → None（自动失效, 不抛错 ✓ 保持原语义）。
+        """
+        provider_id = self._default_provider_id()
         if provider_id is None:
             return None
         return self.get(provider_id)
+
+    def _default_provider_id(self) -> str | None:
+        """读 `<root>/providers.json` 的 `fallback_chain[0]`（唯一默认权威）。
+
+        失败安全: 文件缺失/损坏/结构不符 → None（不猜、不回退其他来源 ✓）。
+        延迟导入 ControlPlane ⇒ 本模块顶层不新增依赖, Removal Isolation 不变。
+        """
+        try:
+            from ai_factory_os.infrastructure.llm.providers.control_plane import (
+                LLMControlPlane,
+            )
+
+            # store.dir = <root>/providers ⇒ 父目录下的 providers.json
+            providers_json = self._store.dir.parent / "providers.json"
+            return LLMControlPlane(providers_json).default_provider_id()
+        except Exception:  # noqa: BLE001 — 配置不可读 ⇒ 无默认（调用方明确失败）
+            return None
+
 
     def resolve(self, provider_id: str | None = None) -> str | None:
         """解析执行应使用的 provider id: 显式 id (须已注册) → 默认 → None。

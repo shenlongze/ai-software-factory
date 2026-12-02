@@ -25,17 +25,17 @@ print(f"key loaded: {'yes' if key.startswith('sk-') else 'yes (non-sk prefix)'},
 
 # ★ 2026-09-15: 原硬编码 .../factory-exec 路径随老区删除; 新地基无需额外 sys.path
 
-import httpx  # noqa: E402
+import httpx
+from exec.benchmark.samples import SAMPLES_BY_ID
 
-from exec.benchmark.samples import SAMPLES_BY_ID  # noqa: E402
-from ai_factory_os.plugins.agents.developer import DeveloperAgent  # noqa: E402
+from ai_factory_os.plugins.agents.developer import DeveloperAgent
 
 BASE = "https://api.deepseek.com/v1/chat/completions"
 MODEL = "deepseek-v4-flash"
 
 sample = SAMPLES_BY_ID["BUG-MKP-001"]
 _agent = DeveloperAgent.__new__(DeveloperAgent)  # 仅用 build_prompt, 不需要 provider
-from ai_factory_os.plugins.agents.developer import DEFAULT_CONVENTIONS as _DC  # noqa: E402
+from ai_factory_os.plugins.agents.developer import DEFAULT_CONVENTIONS as _DC
 
 _agent._conventions = _DC  # type: ignore[attr-defined]
 prompt = _agent.build_prompt(

@@ -13,13 +13,14 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Sequence
+from collections.abc import Sequence
 
-from ai_factory_os.plugins.agents.types import Agent
+from workflows.types import Workflow, WorkflowRun, WorkflowStatus
+
 from ai_factory_os.infrastructure.events.types import Event, EventType
+from ai_factory_os.plugins.agents.types import Agent
 from ai_factory_os.services.execution.runtime.types import ExecutionRequest, ExecutionStatus
 from ai_factory_os.services.work.types import Task, TaskStatus
-from workflows.types import Workflow, WorkflowRun, WorkflowStatus
 
 from .types import (
     AgentMetric,
@@ -29,7 +30,6 @@ from .types import (
     ValidationMetrics,
     WorkflowMetrics,
 )
-
 
 # ------------------------------------------------------------------ Task
 

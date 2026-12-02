@@ -80,6 +80,12 @@ python_files = [
 ]
 # ★ 2026-09-15: src/legacy/factory-core 随老区删除 ⇒ 只剩 src
 pythonpath = ["src"]
+# ★ 2026-11-25 (T-01): `slow` 此前未注册 —— 运行时报 PytestUnknownMarkWarning，
+#   且无法用 `-m "not slow"` 稳定过滤。此处正式登记该 marker：
+#   标记那些依赖外网 / npm registry / 长时间运行、不适合在 CI 默认执行的用例。
+markers = [
+    "slow: 依赖外部网络或耗时较长，CI 默认跳过（发布前本地执行）",
+]
 
 [tool.ruff]
 line-length = 100

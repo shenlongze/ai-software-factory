@@ -35,7 +35,8 @@ product/providers/runtime/events.store (Removal Isolation, 同 store.py)。
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .events import (
     record_decision_analysis_completed,
@@ -43,6 +44,7 @@ from .events import (
     record_decision_created,
     record_decision_option_evaluated,
 )
+from .store import DecisionStore
 from .types import (
     Decision,
     DecisionAnalysis,
@@ -54,7 +56,6 @@ from .types import (
     RiskAssessment,
     RiskLevel,
 )
-from .store import DecisionStore
 
 # ------------------------------------------------------------------ 规则评分常量
 

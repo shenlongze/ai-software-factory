@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .types import Employee
 from .store import OrgStore
+from .types import Employee
 
 
 class EmployeeRegistry:

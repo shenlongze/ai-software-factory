@@ -50,7 +50,7 @@ from typing import Any, Protocol
 
 from pydantic import Field, field_validator
 
-from .types import _OrgModel, _norm_list
+from .types import _norm_list, _OrgModel
 
 # ------------------------------------------------------------------ 枚举
 
@@ -68,7 +68,7 @@ class CapabilityState(str, Enum):
     ARCHIVED = "archived"
 
     @classmethod
-    def parse(cls, value: Any) -> "CapabilityState":
+    def parse(cls, value: Any) -> CapabilityState:
         """宽容解析: 大小写不敏感 (ACTIVE → active); 枚举对象直接返回; 非法抛 ValueError。"""
         if isinstance(value, cls):
             return value
@@ -93,7 +93,7 @@ class BindingType(str, Enum):
     WORKFLOW = "workflow"
 
     @classmethod
-    def parse(cls, value: Any) -> "BindingType":
+    def parse(cls, value: Any) -> BindingType:
         """宽容解析: 大小写不敏感 (SKILL → skill); 枚举对象直接返回; 非法抛 ValueError。"""
         if isinstance(value, cls):
             return value
@@ -121,7 +121,7 @@ class CapabilityEntity(Protocol):
 
     def model_copy(
         self, *, update: dict[str, Any] | None = None, deep: bool = False
-    ) -> "CapabilityEntity": ...
+    ) -> CapabilityEntity: ...
 
 
 #: 受控状态转换表 (S10-012 §四b: 单向, archived 终态无任何合法去向 — 不可逆)。

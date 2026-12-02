@@ -29,9 +29,10 @@ import json
 import os
 import sys
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from . import understanding as pu
 
@@ -49,7 +50,7 @@ def bind_lookups(*, ensure_project_binding: EnsureProjectBinding | None = None) 
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _new_prd_id() -> str:
@@ -153,7 +154,7 @@ def create_prd(root: Path | str, conversation_id: str, *, actor: str = "",
 
     若已有同名 draft → 抛错 (防止误解: 修改应走 update_prd 生成新 version)。
     """
-    pu._ensure_conv_doc(root, conversation_id)  # noqa: SLF001 — 存在性检查
+    pu._ensure_conv_doc(root, conversation_id)
     snap = pu.understanding_snapshot(root, conversation_id)
     if int(snap.get("version") or 0) <= 0:
         raise ValueError("尚无 Product Understanding — 无法派生 PRD")
@@ -187,8 +188,8 @@ def create_prd(root: Path | str, conversation_id: str, *, actor: str = "",
             sys.stderr.write(f"  ⚠ PRD 同步到项目失败（{type(exc).__name__}: {exc}）"
                              f" —— PRD 仍在会话内 ✓ 但 UAT/交付会看不到 ✗\n")
 
-    with pu._lock:  # noqa: SLF001 — 同包复用事务锁
-        doc2 = pu._load_conv(root, conversation_id)  # noqa: SLF001
+    with pu._lock:
+        doc2 = pu._load_conv(root, conversation_id)
         if doc2 is None:
             raise ValueError(f"conversation 不存在: {conversation_id}")
         prds = _prds(doc2)
@@ -197,7 +198,7 @@ def create_prd(root: Path | str, conversation_id: str, *, actor: str = "",
                 raise ValueError(
                     f"已有 draft PRD ({p['id']} v{p['version']}) — 修改请走 update_prd")
         prds.append(rec)
-        pu._save_conv(root, conversation_id, doc2)  # noqa: SLF001
+        pu._save_conv(root, conversation_id, doc2)
     return json.loads(json.dumps(rec, ensure_ascii=False))
 
 
@@ -209,7 +210,7 @@ def _structured_mapping(sections: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_prd(root: Path | str, conversation_id: str, prd_id: str) -> dict[str, Any] | None:
-    doc = pu._load_conv(root, conversation_id)  # noqa: SLF001
+    doc = pu._load_conv(root, conversation_id)
     if doc is None:
         return None
     for p in _prds(doc):
@@ -219,7 +220,7 @@ def get_prd(root: Path | str, conversation_id: str, prd_id: str) -> dict[str, An
 
 
 def list_prds(root: Path | str, conversation_id: str) -> list[dict[str, Any]]:
-    doc = pu._load_conv(root, conversation_id)  # noqa: SLF001
+    doc = pu._load_conv(root, conversation_id)
     if doc is None:
         return []
     return [json.loads(json.dumps(p, ensure_ascii=False)) for p in _prds(doc)]
@@ -231,8 +232,8 @@ def update_prd(root: Path | str, conversation_id: str, prd_id: str, *,
 
     仅 draft 可更新; approved/archived → ValueError (走新 PRD / 不原地改)。
     """
-    with pu._lock:  # noqa: SLF001
-        doc = pu._load_conv(root, conversation_id)  # noqa: SLF001
+    with pu._lock:
+        doc = pu._load_conv(root, conversation_id)
         if doc is None:
             raise ValueError(f"conversation 不存在: {conversation_id}")
         prds = _prds(doc)
@@ -257,15 +258,15 @@ def update_prd(root: Path | str, conversation_id: str, prd_id: str, *,
         updated.setdefault("history", []).append(
             {"version": new_version, "at": now, "actor": actor, "note": "re-derived"})
         prds[idx] = updated
-        pu._save_conv(root, conversation_id, doc)  # noqa: SLF001
+        pu._save_conv(root, conversation_id, doc)
         return updated
 
 
 def approve_prd(root: Path | str, conversation_id: str, prd_id: str, *,
                 actor: str = "") -> dict[str, Any]:
     """draft → approved (人工批准门; S49 §八 不实现完整 workflow, 只留转换)。"""
-    with pu._lock:  # noqa: SLF001
-        doc = pu._load_conv(root, conversation_id)  # noqa: SLF001
+    with pu._lock:
+        doc = pu._load_conv(root, conversation_id)
         if doc is None:
             raise ValueError(f"conversation 不存在: {conversation_id}")
         prds = _prds(doc)
@@ -294,7 +295,7 @@ def approve_prd(root: Path | str, conversation_id: str, prd_id: str, *,
         cur.setdefault("history", []).append(
             {"version": cur.get("version"), "at": _now_iso(), "actor": actor,
              "note": "approved"})
-        pu._save_conv(root, conversation_id, doc)  # noqa: SLF001
+        pu._save_conv(root, conversation_id, doc)
         # ★ 同步项目侧副本（2026-09-15 修，端到端实测暴露）:
         #   `_sync_prd_to_project` 此前**只在创建 PRD 时**调用 ⇒ 项目侧
         #   `product_truth/prds.json` 的副本永远停在 `draft`，而会话侧已 `approved`
@@ -332,6 +333,12 @@ def render_prd_markdown(prd: dict[str, Any]) -> str:
 
 
 __all__ = [
-    "PRD_STATUSES", "derive_prd_sections", "create_prd", "get_prd", "list_prds",
-    "update_prd", "approve_prd", "render_prd_markdown",
+    "PRD_STATUSES",
+    "approve_prd",
+    "create_prd",
+    "derive_prd_sections",
+    "get_prd",
+    "list_prds",
+    "render_prd_markdown",
+    "update_prd",
 ]

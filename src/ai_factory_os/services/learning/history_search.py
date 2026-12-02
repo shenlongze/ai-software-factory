@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import sqlite3
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 SOURCES: tuple[str, ...] = ("event", "trace", "experience", "message", "fact")
 DEFAULT_DB_NAME = "search.db"

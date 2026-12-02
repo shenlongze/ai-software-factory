@@ -34,8 +34,9 @@ product/providers/runtime/events.store (Removal Isolation)。
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from .events import record_experience_analyzed, record_feedback_learned
 from .types import (
@@ -65,7 +66,7 @@ def _clamp01(value: float) -> float:
 
 def _now_utc() -> str:
     """统一 UTC 时间戳 (与 Event 存储格式一致, 字符串排序 == 时间排序)。"""
-    return format_timestamp(datetime.now(timezone.utc))
+    return format_timestamp(datetime.now(UTC))
 
 
 def aggregate_experience_factor(

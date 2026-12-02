@@ -5,7 +5,9 @@ WorkflowStore / WorkflowEngine / 内置定义 BUILTIN_WORKFLOWS。
 """
 
 import importlib
+
 from .types import StepState, StepStatus, Workflow, WorkflowRun, WorkflowStatus, WorkflowStep
+
 # ★ engine 改为惰性重导出（PEP 562）:
 #   workflows/__init__ → engine → ...services.work.store → 回到 workflows
 #   的导入环: 急切导入时 workflows 尚未绑定 engine 名 → ImportError ✗
@@ -45,28 +47,28 @@ def __getattr__(name: str):
                 globals()[name] = value
                 return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-from .definitions import BUILTIN_WORKFLOWS, get_builtin, list_builtins  # noqa: E402 — 必须在这之后: 先建 __getattr__ 惰性出口, 否则与 engine 形成导入环（见上注释）
+from .definitions import BUILTIN_WORKFLOWS, get_builtin, list_builtins
 
 __all__ = [
-    "Workflow",
-    "WorkflowStep",
-    "WorkflowStatus",
-    "StepStatus",
-    "StepState",
-    "WorkflowRun",
-    "WorkflowStore",
-    "WorkflowStoreError",
+    "BUILTIN_WORKFLOWS",
     "CorruptWorkflowStoreError",
-    "WorkflowEngine",
-    "WorkflowEngineError",
-    "WorkflowStateError",
-    "WorkflowExistsError",
-    "WorkflowNotFoundError",
-    "WorkflowRunNotFoundError",
-    "WorkflowAlreadyStartedError",
     "StepNotFoundError",
     "StepNotReadyError",
-    "BUILTIN_WORKFLOWS",
+    "StepState",
+    "StepStatus",
+    "Workflow",
+    "WorkflowAlreadyStartedError",
+    "WorkflowEngine",
+    "WorkflowEngineError",
+    "WorkflowExistsError",
+    "WorkflowNotFoundError",
+    "WorkflowRun",
+    "WorkflowRunNotFoundError",
+    "WorkflowStateError",
+    "WorkflowStatus",
+    "WorkflowStep",
+    "WorkflowStore",
+    "WorkflowStoreError",
     "get_builtin",
     "list_builtins",
 ]

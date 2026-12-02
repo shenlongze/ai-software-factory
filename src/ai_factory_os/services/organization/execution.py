@@ -55,20 +55,18 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterator
+from typing import Any
 
 from pydantic import Field, ValidationError, field_validator
 
-from .types import _OrgModel, _norm_list, new_id, utcnow
-from .management import Task, TaskStatus, _PRIORITY_RANK, transition_task
-
-if TYPE_CHECKING:  # 仅类型标注 (运行时 duck-type registry.get_capability, 零耦合)
-    pass
+from .management import _PRIORITY_RANK, Task, TaskStatus, transition_task
+from .types import _norm_list, _OrgModel, new_id, utcnow
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,7 +86,7 @@ class WorkflowInstanceStatus(str, Enum):
     CANCELLED = "cancelled"
 
     @classmethod
-    def parse(cls, value: Any) -> "WorkflowInstanceStatus":
+    def parse(cls, value: Any) -> WorkflowInstanceStatus:
         """宽容解析: 大小写不敏感 (RUNNING → running); 枚举对象直接返回; 非法抛 ValueError。"""
         if isinstance(value, cls):
             return value
@@ -1017,18 +1015,17 @@ class AuditStore:
         if not self._path.is_file():
             return []
         entries: list[dict[str, Any]] = []
-        with self._lock:
-            with open(self._path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        data = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(data, dict):
-                        entries.append(copy.deepcopy(data))
+        with self._lock, open(self._path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(data, dict):
+                    entries.append(copy.deepcopy(data))
         return entries
 
     def list_audit(
@@ -1366,7 +1363,7 @@ class NotificationSink:
 
     def notify(self, project_id: str, event: str, payload: dict[str, Any]) -> None:
         """发送一条通知事件; 默认无操作 (no-op)。"""
-        return None
+        return
 
 
 class ExecutionEngine:

@@ -22,4 +22,4 @@ BUILTIN_ADAPTERS: dict[str, RuntimeAdapter] = {
     HermesRuntimeAdapter.RUNTIME_ID: HermesRuntimeAdapter(),
 }
 
-__all__ = ["EchoRuntimeAdapter", "HermesRuntimeAdapter", "BUILTIN_ADAPTERS"]
+__all__ = ["BUILTIN_ADAPTERS", "EchoRuntimeAdapter", "HermesRuntimeAdapter"]

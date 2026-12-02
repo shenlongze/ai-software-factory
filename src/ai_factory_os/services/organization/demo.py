@@ -37,8 +37,9 @@ User → Project → Workflow → Stage → Artifact:
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .projects import Stage
 from .workflow import Workflow

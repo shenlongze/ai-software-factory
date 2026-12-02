@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .config import preferred_provider
-from .types import ProviderDefinition, ProviderStatus
 from .registry import ProviderNotFoundError, ProviderRegistry
+from .types import ProviderDefinition, ProviderStatus
 
 #: provider.selected 事件 payload 的 source 取值 (优先级链层名)
 SELECTION_SOURCES: tuple[str, ...] = ("explicit", "project", "agent", "runtime", "default")
@@ -155,10 +155,10 @@ class ProviderSelector:
 # Phase 8B-2 (ADR-0024): CostAwareSelector — 能力匹配 + 成本感知推荐
 # ==========================================================================
 
-from .capability import ProviderCapabilityProfile  # noqa: E402
-from .costs import ProviderCostModel, estimate_call_cost  # noqa: E402
-from .types import TaskRequirement  # noqa: E402
-from .usage import performance_score_from_stats  # noqa: E402
+from .capability import ProviderCapabilityProfile
+from .costs import ProviderCostModel, estimate_call_cost
+from .types import TaskRequirement
+from .usage import performance_score_from_stats
 
 #: provider.selected (source=recommendation) 的 payload source 取值 —
 #: 推荐语义 (只推荐不自动切换) 与选择链 source (explicit|project|agent|

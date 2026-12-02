@@ -313,7 +313,7 @@ def _resolve_target(root, conversation_id: str,
     """按 op 找目标 fact (id → type+content 精确 → 语义槽)。"""
     from . import understanding as pu
 
-    doc = pu._ensure_conv_doc(root, conversation_id)  # noqa: SLF001 — 同包复用
+    doc = pu._ensure_conv_doc(root, conversation_id)
     return _find_active_fact(
         doc, fact_type=op.get("fact_type", ""),
         content=op.get("content", ""), fact_id=op.get("target_id", ""))
@@ -328,7 +328,7 @@ def _supersede_related_deferred(root, conversation_id: str,
     """
     from . import understanding as pu
 
-    doc = pu._ensure_conv_doc(root, conversation_id)  # noqa: SLF001
+    doc = pu._ensure_conv_doc(root, conversation_id)
     facts = (doc.setdefault("understanding", {})
              .setdefault("facts", {}))
     new_norm = pu.normalize_content(content)
@@ -350,8 +350,13 @@ def _supersede_related_deferred(root, conversation_id: str,
 
 
 __all__ = [
-    "SEMANTIC_OPS", "OP_STATUS_SEMANTICS", "MUTATING_OPS",
+    "MUTATING_OPS",
+    "OP_STATUS_SEMANTICS",
+    "SEMANTIC_OPS",
     "ProposalValidationError",
-    "normalize_op", "validate_operation", "validate_proposal", "build_proposal",
     "apply_operations",
+    "build_proposal",
+    "normalize_op",
+    "validate_operation",
+    "validate_proposal",
 ]

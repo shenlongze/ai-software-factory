@@ -20,9 +20,12 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from ai_factory_os.contracts.governance import is_pending_gate_state
 
 #: 跨域数据源钩子（bootstrap 注入）
 Lookup = Callable[[Path | str], list[dict[str, Any]]]
@@ -58,7 +61,7 @@ def _query(kind: str, root: Path | str) -> Any:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _unwired(*kinds: str) -> dict[str, Any]:
@@ -126,7 +129,7 @@ def governance_pending(root: Path | str) -> dict[str, Any]:
     approvals = _query("approvals", root)
     if approvals is NO_LOOKUP:
         return {"pending_approvals": 0, "items": [], **_unwired("approvals")}
-    pending = [a for a in approvals if a.get("decision") == "PENDING"]
+    pending = [a for a in approvals if is_pending_gate_state(a.get("decision"))]
     return {"pending_approvals": len(pending),
             "items": [{"approval_id": a.get("approval_id"),
                        "subject_type": a.get("subject_type"),

@@ -21,7 +21,17 @@ CLI/dashboard 均延迟导入本包)。
 
 from __future__ import annotations
 
+from providers.provider import ProviderAdapter
+
+from .capability import ProviderCapabilityProfile, find_best_for_task, rank_for_task
 from .config import parse_runtime_preferences, preferred_provider, runtime_default_provider
+from .costs import (
+    COST_MODES,
+    ESTIMATED_DURATION_SECONDS,
+    ESTIMATED_TOKENS,
+    ProviderCostModel,
+    estimate_call_cost,
+)
 from .integration import (
     ProviderCarrierAdapter,
     ProviderContext,
@@ -29,13 +39,6 @@ from .integration import (
     provider_context_from_selection,
     wrap_adapters_with_provider,
 )
-from .types import (
-    ProviderDefinition,
-    ProviderRequest,
-    ProviderResponse,
-    ProviderStatus,
-)
-from providers.provider import ProviderAdapter
 from .registry import (
     ProviderExistsError,
     ProviderNotFoundError,
@@ -51,13 +54,12 @@ from .selector import (
     Recommendation,
 )
 from .store import CorruptProviderStoreError, ProviderStore, ProviderStoreError
-from .capability import ProviderCapabilityProfile, find_best_for_task, rank_for_task
-from .costs import (
-    COST_MODES,
-    ESTIMATED_DURATION_SECONDS,
-    ESTIMATED_TOKENS,
-    ProviderCostModel,
-    estimate_call_cost,
+from .types import (
+    ProviderDefinition,
+    ProviderRequest,
+    ProviderResponse,
+    ProviderStatus,
+    TaskRequirement,
 )
 from .usage import (
     PERIODS,
@@ -67,7 +69,6 @@ from .usage import (
     filter_by_period,
     stats_from_usage,
 )
-from .types import TaskRequirement
 
 __all__ = [
     "ProviderAdapter",

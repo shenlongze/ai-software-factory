@@ -14,13 +14,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 __all__ = [
-    "RetrievalSource",
-    "RetrievalRequest",
     "RetrievalCandidate",
+    "RetrievalRequest",
     "RetrievalScore",
+    "RetrievalSource",
 ]
 
 
@@ -48,7 +48,7 @@ class RetrievalRequest:
     """
 
     query: str = ""
-    source_type: Optional[RetrievalSource] = None
+    source_type: RetrievalSource | None = None
     project_id: str = ""
     top_k: int = 10
     max_tokens: int = 2048

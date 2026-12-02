@@ -17,7 +17,7 @@ execution_id 等引用), 不内嵌 Agent 数据 (禁止复制)。任务与步骤
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -34,7 +34,7 @@ class AssignmentStatus(str, Enum):
     RELEASED = "RELEASED"      # 提前解除 (终态; Agent 已回 AVAILABLE)
 
     @classmethod
-    def parse(cls, value: str) -> "AssignmentStatus":
+    def parse(cls, value: str) -> AssignmentStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError (CLI 转用法错误退出码 2)。"""
         if isinstance(value, AssignmentStatus):
             return value
@@ -63,8 +63,8 @@ class AgentAssignment(BaseModel):
     workflow_step_id: str | None = None  # 可选: 步骤引用 (required_skill/role 来源)
     execution_id: str | None = None      # 可选: ExecutionRequest 引用 (自动分配后回填 agent_id)
     status: AssignmentStatus = AssignmentStatus.ASSIGNED
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     completed_at: datetime | None = None  # COMPLETED/FAILED/RELEASED 时回填
 
     @field_validator("id", "agent_id", "task_id")

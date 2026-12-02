@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -46,7 +46,7 @@ class GitBranchContext(BaseModel):
     task_id: str | None = None
     project_id: str | None = None
     status: str = "unbound"  # bound/unbound/error
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status")
     @classmethod
@@ -73,7 +73,7 @@ class ChangeAnalysis(BaseModel):
     deletions: int = 0
     affected_modules: list[str] = Field(default_factory=list)
     commits: list[str] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("insertions", "deletions")
     @classmethod
@@ -98,7 +98,7 @@ class ChangeValidationResult(BaseModel):
     status: str = "SKIP"
     message: str = ""
     checks: list[dict[str, Any]] = Field(default_factory=list)  # 逐规则 [{id,status,message}]
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("status", mode="before")
     @classmethod
@@ -157,7 +157,7 @@ class ExecutionGitSnapshot(BaseModel):
     before_commit: str | None = None
     after_commit: str | None = None
     changed_files: list[str] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")

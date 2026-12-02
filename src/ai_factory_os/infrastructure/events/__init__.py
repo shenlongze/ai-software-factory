@@ -8,17 +8,24 @@
 """
 
 from .logger import EventLogger
-from .metrics import AgentMetrics, Metrics, compute_metrics, metrics_by_agent, metrics_by_day, metrics_by_session
-from .types import Event, EventType
+from .metrics import (
+    AgentMetrics,
+    Metrics,
+    compute_metrics,
+    metrics_by_agent,
+    metrics_by_day,
+    metrics_by_session,
+)
 from .store import EventStore
+from .types import Event, EventType
 
 __all__ = [
-    "EventLogger",
-    "Event",
-    "EventType",
-    "EventStore",
-    "Metrics",
     "AgentMetrics",
+    "Event",
+    "EventLogger",
+    "EventStore",
+    "EventType",
+    "Metrics",
     "compute_metrics",
     "metrics_by_agent",
     "metrics_by_day",

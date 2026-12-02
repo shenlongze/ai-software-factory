@@ -22,15 +22,16 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ai_factory_os.core.scheduler.loop import tick
 from ai_factory_os.core.scheduler.ports import Ports
 from ai_factory_os.services.execution.runtime.store import open_runtime_store
-
 
 #: ★ 失败重试上限（状态语义, 见 docs/实跑-全链路-20260920.md 卡点 3）：
 #: 环境性失败要能重试, 但不能空转 —— 回 pending 计数, 到上限才终止。
@@ -79,12 +80,25 @@ def _verdict_of(out: Any) -> tuple[str, str]:
 
     形态兼容: `ExecutionRunOutcome`（终态在 .request.status, 载荷在 .output/.result）或普通 dict。
     取不到 ⇒ ("", "") = **没表态**（调度器按"有没有产出证据"保守复核, 不直接算完成）。
+
+    ★ 2026-11-21 修（裁定读不到 ⇒ 停手被当成没表态）: 原来只认 **dict** 形态的载荷。
+      真实链路里 `ExecutionRunOutcome.result` 是 **`ExecutionResult` 对象**
+      （有 `.output` dict 字段）, 而 `getattr(out,"output")` 在 outcome 上为 None
+      ⇒ 落到 `o = out.result`（对象, 不是 dict）⇒ `isinstance(o, dict)` False
+      ⇒ **永远返回 ("","")** ⇒ 下游 `if _v in ("needs_decision","blocked")` 永不成立
+      ⇒ 叶既不标 cancelled 也不打 needs_decision, 回到 pending 无限重跑 ✗
+      ⇒ 现补一层: 载荷是对象时取其 `.output` dict（与 ExecutionResult 的字段名一致）。
     """
     o: Any = getattr(out, "output", None)
     if o is None:
         o = getattr(out, "result", None)
     if o is None and isinstance(out, dict):
         o = out.get("output") or out
+    # ★ 对象形态（ExecutionResult）: 裁定在它的 .output 里
+    if not isinstance(o, dict):
+        _inner = getattr(o, "output", None)
+        if _inner is not None:
+            o = _inner
     if isinstance(o, dict):
         return str(o.get("verdict") or ""), str(o.get("verdict_reason") or "")
     return "", ""
@@ -121,9 +135,9 @@ def live_node_ids(root: Path, *, stale_after_sec: float = STALE_EXEC_SEC) -> set
 
     读不到执行存储 ⇒ **抛**（调用方据此"不扫", 绝不能瞎动数据）。
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     live: set[str] = set()
     for req in open_runtime_store(root).list_executions():
         st = str(getattr(getattr(req, "status", ""), "value", getattr(req, "status", "")) or "").upper()
@@ -155,7 +169,7 @@ def sweep_stale_executions(root: Path, *, older_than_minutes: int = 60) -> list[
       · **只标 FAILED, 绝不标 SUCCESS** ✗（不假装成功 ✓）
       · 失败原因写进 `input["_sweep_reason"]`（E14 的补救: 失败要能看出为什么 ✓）
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     out: list[str] = []
     try:
@@ -164,7 +178,7 @@ def sweep_stale_executions(root: Path, *, older_than_minutes: int = 60) -> list[
         )
 
         store = open_runtime_store(root)                 # 模块级已导入 ✓（别再编 import ✗）
-        cutoff = datetime.now(timezone.utc) - timedelta(minutes=int(older_than_minutes))
+        cutoff = datetime.now(UTC) - timedelta(minutes=int(older_than_minutes))
         for _req in store.list_executions():             # 返回 ExecutionRequest 对象 ✓（不是 dict ✗）
             eid = str(getattr(_req, "id", "") or "")
             if str(getattr(getattr(_req, "status", ""), "value", getattr(_req, "status", ""))) != "RUNNING":
@@ -516,7 +530,7 @@ def _write_back_node_status(ports: Ports, execution_id: str, status: str) -> boo
         if hit:
             plan_id = str(tree.get("plan_id") or task_id or "")
             if plan_id:
-                D._save(root, plan_id, tree, str(tree.get("project_id") or ""))  # noqa: SLF001
+                D._save(root, plan_id, tree, str(tree.get("project_id") or ""))
                 return True
     except Exception:  # noqa: BLE001 — 回写失败不影响驱动
         return False
@@ -607,8 +621,8 @@ def _claim_and_run(ports: Ports, execution_id: str, run_execution: Callable[[str
 
     失败回滚: 认领成功但执行抛异常 ⇒ 交回 pending（供重认）, 不把叶永久占死。
     """
-    from ai_factory_os.services.work import decomposition as D
     from ai_factory_os.services.execution.runtime.store import open_runtime_store
+    from ai_factory_os.services.work import decomposition as D
 
     root = Path(getattr(ports.work, "_root", "."))
     # ★ 2026-09-19（实测修正）: claim/release 也必须带 project_id ——

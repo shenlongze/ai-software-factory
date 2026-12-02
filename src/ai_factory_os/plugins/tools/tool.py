@@ -33,9 +33,10 @@ Tool 基础设施, 未来兼容 Internal/MCP/Skill/API Tool。
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -131,19 +132,19 @@ class ToolResult(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _failure_requires_error(self) -> "ToolResult":
+    def _failure_requires_error(self) -> ToolResult:
         """失败必须有明确 error (禁止异常吞掉 / 空 error 假失败)。"""
         if not self.success and not str(self.error or "").strip():
             raise ValueError("ToolResult failed requires a non-empty error")
         return self
 
     @classmethod
-    def ok(cls, output: Any = None, *, metadata: dict[str, Any] | None = None) -> "ToolResult":
+    def ok(cls, output: Any = None, *, metadata: dict[str, Any] | None = None) -> ToolResult:
         """成功结果工厂 (output + 可选 metadata)。"""
         return cls(success=True, output=output, metadata=metadata or {})
 
     @classmethod
-    def failed(cls, error: str, *, metadata: dict[str, Any] | None = None) -> "ToolResult":
+    def failed(cls, error: str, *, metadata: dict[str, Any] | None = None) -> ToolResult:
         """失败结果工厂 (明确 error + 可选 metadata — 失败不吞)。"""
         return cls(success=False, error=error, metadata=metadata or {})
 
@@ -279,7 +280,7 @@ class ToolRegistry:
     # ------------------------------------------------------------------ 系统 Tool
 
     @classmethod
-    def with_system_tools(cls) -> "ToolRegistry":
+    def with_system_tools(cls) -> ToolRegistry:
         """启动加载系统 Tool (本 Task: filesystem.read — workspace 沙箱读)。"""
         registry = cls()
         from ai_factory_os.plugins.tools.filesystem import build_filesystem_read_tool
@@ -384,6 +385,7 @@ __all__ = [
     "Tool",
     "ToolConflictError",
     "ToolError",
+    "ToolExecutor",
     "ToolHandler",
     "ToolNotFoundError",
     "ToolPermissionPolicy",
@@ -391,6 +393,5 @@ __all__ = [
     "ToolResult",
     "ToolSource",
     "ToolValidationError",
-    "ToolExecutor",
     "validate_against_schema",
 ]

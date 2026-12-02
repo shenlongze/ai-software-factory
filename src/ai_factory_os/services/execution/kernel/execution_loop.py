@@ -42,14 +42,15 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
-from ai_factory_os.services.execution.types import ExecutionRequest, new_id
 from ai_factory_os.infrastructure.llm.provider import ProviderInterface, ProviderRequest
+from ai_factory_os.plugins.skills.skill import resolve_agent_skills, skill_context_for
+from ai_factory_os.services.execution.types import ExecutionRequest, new_id
+
 from .runtime_session import (
     AgentStepType,
     RuntimeEventType,
     RuntimeSession,
 )
-from ai_factory_os.plugins.skills.skill import resolve_agent_skills, skill_context_for
 
 #: ACTION_REQUIRED 轮次上限 (超限 → 诚实 FAILED — 禁无限循环)。
 MAX_ROUNDS = 4
@@ -863,6 +864,7 @@ class AgentExecutionLoop:
 __all__ = [
     "ACTION_REQUIRED",
     "FINAL",
+    "MAX_ROUNDS",
     "ActionResult",
     "ActionResultStatus",
     "AgentExecutionLoop",
@@ -871,7 +873,6 @@ __all__ = [
     "ExecutionLoopError",
     "ExecutionState",
     "LLMPlanner",
-    "MAX_ROUNDS",
     "MockActionExecutor",
     "Planner",
 ]

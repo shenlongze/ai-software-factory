@@ -31,8 +31,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -323,12 +324,26 @@ class LLMControlPlane:
           ⇒ 而 `factory provider add` 把 key 写在别处 ⇒ 写读不同源 ⇒ "配了 key 却不生效"。
           现在与 `_write_env_key()` 对齐到同一处: 配置模块的 `_default_env_file()`
           = `~/.factory/.env`。
+
+        ★ 2026-11-21 修（--root 假隔离，同 N-05 那类问题）:
+          原来只读 `~/.factory/.env`，**无视 config 文件所在目录** ⇒ 隔离 root 下
+          （`--root /tmp/x` 配了 providers.json + .env）key 永远解析不到，
+          `provider test` / `model test` 会把"环境里没 key"误报成"配置有问题" ✗
+          现在: 先试 `<config 所在目录>/.env`（即 `<root>/.env`），没有再回落 ~/.factory。
         """
         cfg = self._config
         if cfg is not None:
             values = getattr(cfg, "_env_values", None)
             if isinstance(values, dict) and values:
                 return values
+        # ① 与本 ControlPlane 的 providers.json 同目录的 .env（隔离 root 的正确来源）
+        try:
+            local = Path(self._providers_file).parent / ".env"
+            if local.is_file():
+                return _parse_env_file(local)
+        except Exception:  # noqa: BLE001 — 路径异常就继续回落
+            pass
+        # ② 回落全局 ~/.factory/.env
         try:
             from ai_factory_os.infrastructure.config.provider import _default_env_file
             return _parse_env_file(_default_env_file())
@@ -377,7 +392,7 @@ class LLMControlPlane:
 
     def add_provider(self, provider_id: str, *, base_url: str = "",
                      models: list[str] | None = None, env_ref: str = "",
-                     display: str = "") -> "ProviderConfig":
+                     display: str = "") -> ProviderConfig:
         """新增/更新 provider。env_ref 只接受 env: 前缀（明文 key 不入配置）。"""
         if env_ref and not env_ref.startswith("env:"):
             raise ValueError("env_ref 只接受 env:VAR 引用（明文 key 不入 providers.json）")
@@ -420,60 +435,105 @@ class LLMControlPlane:
         order = self.fallback_order()
         return order[0] if order else None
 
+    def default_provider_id(self) -> str | None:
+        """**默认 Provider 的唯一事实权威**（P-054 收敛）。
+
+        ★ 架构裁决: `providers.json.fallback_chain[0]` 是默认 Provider 的**唯一**来源。
+          catalog.json 的 `default` 字段**不再作为事实**（历史字段保留但不读不写 ✓）。
+          ⇒ CLI list/show、dashboard、run --plan 全部走本方法, 不各自解析 catalog。
+
+        与 `selected_provider_id()` 的区别（★ 别混用）:
+          · `default_provider_id()` = **配置声明**的默认（链首, 不看可用性）——用于展示/选择
+          · `selected_provider_id()` = **运行时实际选中**（链中第一个**可用**者）——用于发起调用
+        链空 → None（调用方自行明确失败, 不静默替换 ✓）。
+        """
+        try:
+            chain = [str(x) for x in self.fallback_chain() if str(x).strip()]
+        except Exception:  # noqa: BLE001 — 配置不可读 ⇒ 无默认（不猜）
+            return None
+        return chain[0] if chain else None
+
+    def default_provider_status(self) -> dict[str, Any]:
+        """默认 Provider 的**展示状态**（P-071 展示层修复）。
+
+        ★ 区分两个概念（原来混淆，导致"默认显示 deepseek、实际跑 ollama"）：
+          · configured default = `default_provider_id()` = fallback_chain[0]
+            —— 是**配置声明**，不看可用性，返回值语义不变
+          · selected runtime   = `selected_provider_id()` —— 实际会被选中的
+            —— 链中第一个 enabled + 凭据可解析者
+
+        本方法只**读出并并列展示**两者与默认项的真实状态，不改变任何选择逻辑。
+        """
+        configured = self.default_provider_id()
+        selected = self.selected_provider_id()
+        pc = self.get_provider(configured) if configured else None
+        enabled = None if pc is None else bool(pc.enabled)
+        has_key = (None if pc is None or not configured
+                   else (bool(self.resolve_api_key(str(configured))) if pc.enabled else False))
+        # 默认项是否真的会被用上
+        in_use = bool(configured and configured == selected)
+        reasons: list[str] = []
+        if configured is None:
+            reasons.append("未配置默认 Provider（fallback_chain 为空）")
+        else:
+            if pc is None:
+                reasons.append(f"默认 Provider {configured!r} 在配置中不存在")
+            elif not pc.enabled:
+                reasons.append(f"默认 Provider {configured!r} 已禁用")
+            elif not has_key:
+                reasons.append(f"默认 Provider {configured!r} 凭据不可解析")
+        if configured and selected and configured != selected:
+            reasons.append(f"实际运行时选中 {selected!r}（已按可用性切换）")
+        return {
+            "configured_default": configured,
+            "configured_default_enabled": enabled,
+            "configured_default_key_ok": has_key,
+            "selected_runtime": selected,
+            "default_in_use": in_use,
+            "diverged": bool(configured and selected and configured != selected),
+            "fallback_chain": self.fallback_chain(),
+            "reasons": reasons,
+        }
+
     # ---------------------------------------------------------------- R4: 契约化兜底
     def select_decision(self, request: Any = None) -> Any:
-        """核心兜底：按【契约】产出 RouteDecision（R4 ✓ 2026-09-14）。
+        """【兼容委托】→ 统一路由入口 `LLMRouter.route()`。
 
-        为什么（Founder: "我们有 llm 智能路由的设计…这部分我们如何接入" ✓）:
-          · 契约 contracts/llm/routing.py 【已存在 ✓ 但无人消费 ✗】
-          · 本方法是【核心侧的最小兜底 ✓】= 契约里的 L5-fallback ✓
-          · ★ 红线①：核心【只依赖契约 ✗ 不 import 路由实现 ✓】
-          · ★ 红线③（最易漏）：L1 显式指定【核心也必须认 ✓】——
-            provider 不存在/禁用 → 【响亮报错 ✗ 不静默降级 ✓】
-          · ★ 默认行为 = 现状 ✓（首个 enabled + key 可解析 ✓）不加新策略 ✓
-        路由插件接入后：插件命中 → 用插件的决策 ✓；未命中/故障 → 回落本方法 ✓
+        ★ 2026-11-22（R-01 架构裁决）: 本方法**不再独立实现** L1/L5。
+          裁决明确「LLMRouter.route() 是唯一生产路由决策权威」「select_decision()
+          不再作为独立决策器，后续收敛为兼容委托入口」。
+          原来这里自带的 L1（只校验 provider 存在/启用）+ L5（models[0]）是
+          **第二套决策实现** ⇒ 与 Router 的 L1 会给出不同结论（例如 Router 会做
+          model 归属校验，这里不会）。现已全部删除，改为委托。
+
+        保留理由：它是公开 API，可能被外部调用；改为委托后语义**变强**（L1 多了
+        model 归属校验、L5 走同一套），返回值仍是 `RouteDecision`，契约兼容。
+
+        失败语义：Router 的 L1 非法会抛 `UserExplicitError`（RouterError 子类）；
+        此处转成 `ValueError` 以保持本方法原有契约（调用方按 ValueError 捕获）。
         """
-        from ai_factory_os.contracts.llm.routing import (
-            RouteDecision, RouteLayer, RouteRequest,
+        from ai_factory_os.contracts.llm.routing import RouteRequest
+        from ai_factory_os.infrastructure.llm.providers.model_catalog import ModelCatalog
+        from ai_factory_os.infrastructure.llm.providers.router import (
+            LLMRouter,
+            RouterError,
         )
 
         req = request if isinstance(request, RouteRequest) else RouteRequest()
-        # ★ L1 显式指定（核心也必须认 ✓ 红线③）
-        if getattr(req, "explicit_provider", "") or getattr(req, "explicit_model", ""):
-            _ep = str(getattr(req, "explicit_provider", "") or "")
-            _em = str(getattr(req, "explicit_model", "") or "")
-            pc = self.get_provider(_ep) if _ep else None
-            if pc is None:
-                # 响亮报错 ✗ 不静默降级 ✓（显式指定是用户的意图，错了要说）
-                raise ValueError(
-                    f"显式指定的 provider 不存在: {_ep!r}"
-                    f"（可用: {', '.join(p.id for p in self.list_providers()) or '无'}）"
-                )
-            if not getattr(pc, "enabled", False):
-                raise ValueError(f"显式指定的 provider 已禁用: {_ep!r}（factory llm enable 启用 ✓）")
-            _mid = _em or (pc.models[0] if getattr(pc, "models", None) else "")
-            _spec = self._spec_for(pc, _mid)
-            return RouteDecision(
-                provider_id=str(pc.id), model_id=str(_mid),
-                layer=RouteLayer.USER_EXPLICIT,
-                reason=f"用户显式指定 provider={pc.id}" + (f" model={_mid}" if _mid else ""),
-                cost_estimate_usd=self._estimate_cost(_spec, req),
+        # ModelCatalog 与 ControlPlane 同根（<root>/models.json）
+        _models_file = Path(self._providers_file).parent / "models.json"
+        try:
+            catalog = (ModelCatalog(_models_file, control_plane=self)
+                       if _models_file.is_file() else None)
+            router = LLMRouter(control_plane=self, model_catalog=catalog)
+            return router.route(
+                task_type=req.task_type or None,
+                required_capabilities=list(req.required_capabilities or ()) or None,
+                explicit_provider=req.explicit_provider,
+                explicit_model=req.explicit_model,
             )
-        # L5 兜底 = 现状行为 ✓（首个 enabled + key 可解析 ✓）
-        pid = self.selected_provider_id()
-        if pid is None:
-            return None
-        pc = self.get_provider(pid)
-        if pc is None:
-            return None
-        _mid2 = pc.models[0] if getattr(pc, "models", None) else ""
-        _spec2 = self._spec_for(pc, _mid2)
-        return RouteDecision(
-            provider_id=str(pc.id), model_id=str(_mid2),
-            layer=RouteLayer.FALLBACK,
-            reason="first enabled provider with resolvable key (核心兜底, 无路由插件 ✓)",
-            cost_estimate_usd=self._estimate_cost(_spec2, req),
-        )
+        except RouterError as exc:
+            raise ValueError(str(exc)) from exc
 
     def _estimate_cost(self, spec: Any, req: Any) -> float | None:
         """估 prompt 侧成本 —— ★ 诚实原则: 缺 spec / 未给 token 数 → None。
@@ -531,18 +591,34 @@ class LLMControlPlane:
             reason="first enabled provider with resolvable key (v1, no router)",
         )
 
-    def resolve_runtime_config(self, provider_id: str) -> dict[str, Any] | None:
+    def resolve_runtime_config(self, provider_id: str, model_id: str | None = None) -> dict[str, Any] | None:
         """ControlPlane → workflow_runner 装配契约。
 
-        返回 {provider, model, base_url, api_key, key_env, 费率}; model 取
-        models[0] (默认, 不绑死 — workflow_runner 可显式覆盖); 无此 provider
-        → None。费率: providers.json metadata 优先, 内置默认兜底 (D4)。
+        返回 {provider, model, base_url, api_key, key_env, 费率}; 无此 provider → None。
+
+        ★ 2026-11-22（R-01）: 新增 `model_id` 参数。
+          原来 model **固定取 `pc.models[0]`** —— 这正是 R-01 的根因：
+          路由层已经决定了用哪个 model，执行层却在这里又用 models[0] 覆盖 ✗
+          现在: 显式给了 model_id 就用它（路由决定的），没给才回落 models[0]
+          （兼容旧调用者）；且**校验 model_id 属于该 Provider 声明集合**，
+          不属于则返回 None（调用方必须明确失败，不能静默换模型）。
         """
         pc = self.get_provider(provider_id)
         if pc is None:
             return None
         defaults = PROVIDER_DEFAULTS.get(provider_id, {})
-        model = pc.models[0] if pc.models else defaults.get("model")
+        declared = [str(x) for x in (pc.models or [])]
+        if model_id is not None:
+            mid = str(model_id)
+            if mid and mid not in declared:
+                # ★ 路由给了 Provider 不认的模型 ⇒ 失败关闭（不回落 models[0]）
+                logger.warning(
+                    "llm_control: model %r 不在 provider %r 的声明集合 %s 内 —— 拒绝装配",
+                    mid, provider_id, declared)
+                return None
+            model = mid or (declared[0] if declared else defaults.get("model"))
+        else:
+            model = declared[0] if declared else defaults.get("model")
         base_url = pc.base_url or defaults.get("base_url")
         meta = pc.metadata or {}
         input_rate = meta.get("input_rate_per_1k")
@@ -551,6 +627,15 @@ class LLMControlPlane:
         output_rate = meta.get("output_rate_per_1k")
         if output_rate is None:
             output_rate = defaults.get("output_rate_per_1k")
+        # ★ B1 修复(2026-11-21): 请求超时可配置 —— 原来装配点从不传 timeout,
+        #   OpenAIProvider 吃默认 120s; 本地慢模型(实测 89.5s 才出 63 字)生成
+        #   7 节结构化产物必然超时 ⇒ chain 第⑤步必挂(实测 292s 才报 timed out)。
+        #   来源优先级: providers.json metadata.timeout_s > 内置默认(120 ≈ 原行为)。
+        timeout_s = meta.get("timeout_s")
+        try:
+            timeout_s = float(timeout_s) if timeout_s is not None else None
+        except (TypeError, ValueError):
+            timeout_s = None
         return {
             "provider": provider_id,
             "model": model,
@@ -559,4 +644,9 @@ class LLMControlPlane:
             "key_env": defaults.get("key_env"),
             "input_rate_per_1k": input_rate,
             "output_rate_per_1k": output_rate,
+            # Provider 级扩展请求体 (如 ollama reasoning_effort="none");
+            # 未配置 ⇒ None (装配侧不传, 请求体不变 ✓)
+            "extra_body": meta.get("extra_body"),
+            # 未配置 ⇒ None (装配侧沿用 Adapter 默认 120s, 与修复前逐字节一致)
+            "timeout_s": timeout_s,
         }

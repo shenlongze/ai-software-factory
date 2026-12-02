@@ -21,19 +21,20 @@ complete/fail/release → mark_available (status=AVAILABLE, current_task=None)�
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from ai_factory_os.plugins.agents.types import AgentStatus
-from ai_factory_os.plugins.agents.registry import AgentNotFoundError, AgentRegistry
-from ai_factory_os.infrastructure.events.logger import EventLogger
-from ai_factory_os.infrastructure.events.types import Event, EventType
-from ai_factory_os.services.execution.runtime.store import RuntimeStore
 from workflows.types import WorkflowStep
 
+from ai_factory_os.infrastructure.events.logger import EventLogger
+from ai_factory_os.infrastructure.events.types import Event, EventType
+from ai_factory_os.plugins.agents.registry import AgentNotFoundError, AgentRegistry
+from ai_factory_os.plugins.agents.types import AgentStatus
+from ai_factory_os.services.execution.runtime.store import RuntimeStore
+
 from .matcher import AgentMatcher
-from .types import AgentAssignment, AssignmentStatus
 from .store import AssignmentStore
+from .types import AgentAssignment, AssignmentStatus
 
 # Assignment 状态转换表 (终态无出口)
 _TRANSITIONS: dict[AssignmentStatus, set[AssignmentStatus]] = {
@@ -254,7 +255,7 @@ class AgentAllocator:
     def _finish(self, assignment: AgentAssignment, to: AssignmentStatus, *, payload: dict | None = None) -> None:
         """终态收尾 (共用): 状态转换 + completed_at 回填 + Agent 回 AVAILABLE + 落盘。"""
         self._transition(assignment, to)
-        assignment.completed_at = datetime.now(timezone.utc)
+        assignment.completed_at = datetime.now(UTC)
         self._save(assignment)
         self._registry.mark_available(assignment.agent_id)
 
@@ -268,7 +269,7 @@ class AgentAllocator:
         assignment.status = to
 
     def _save(self, assignment: AgentAssignment) -> None:
-        assignment.updated_at = datetime.now(timezone.utc)
+        assignment.updated_at = datetime.now(UTC)
         self._store.save(assignment)
 
     def _require_execution(self, execution_id: str) -> None:

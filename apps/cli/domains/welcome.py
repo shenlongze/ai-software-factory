@@ -135,7 +135,9 @@ def _version() -> str:
 def render_welcome(root: Path | str) -> str:
     """欢迎屏文本（首屏就是它）。"""
     d = _data_overview(root)
-    from apps.cli.theme import paint as _paint   # ★ banner 上色（Hermes 的 banner_border/title 同位 ✓）
+    from apps.cli.theme import (
+        paint as _paint,  # ★ banner 上色（Hermes 的 banner_border/title 同位 ✓）
+    )
     _bc, _bt = _paint("banner_border", "─" * 62), _paint("banner_title", _pad(f"AI Factory OS  v{_version()}", 60))
     lines = [
         "",
@@ -520,17 +522,63 @@ def _make_session(root: Path | str):
             for name, desc in _menu_for(text):
                 yield Completion(name, start_position=-len(text), display_meta=desc)
 
-    return PromptSession(
+    _sess = PromptSession(
         completer=_CmdCompleter(),
         complete_while_typing=True,        # ★ 一打 "/" 就出候选（不用 TAB、不用回车 ✓）
         history=FileHistory(str(Path(root) / ".cli_history")),
         auto_suggest=AutoSuggestFromHistory(),
         bottom_toolbar=_toolbar_text,        # ★ 常驻会话最下方（照 Founder 的话 ✓）
+        # ★ 2026-11-21（补全菜单被裁切）: 原来写死 `reserve_space_for_menu=4`
+        #   ⇒ prompt_toolkit 的主布局只给菜单留 4 行（见 prompt.py `Dimension(min=space)`），
+        #   而 `/` 有 62 个候选 ⇒ 其余全被裁进滚动条，菜单紧贴状态栏、可视区极小 ✗
+        #   现在初值给一个保守数，**每次 prompt() 前**按真实终端高度重算（见 _fit_menu_height）。
         reserve_space_for_menu=4,
         style=Style.from_dict({"prompt": "#FFD700", "completion-menu.completion": "bg:#1a1a2e #FFF8DC",
                                "completion-menu.completion.current": "bg:#333355 #FFD700",
                                "completion-menu.meta.completion": "bg:#1a1a2e #B8860B"}),
     )
+    return _sess
+
+
+#: 补全菜单最少给几行（再小就没法用了；低于它宁可让终端自己滚）
+_MENU_MIN_ROWS = 3
+#: 除菜单外，输入区/工具栏/边距要占掉的行数（保守估计：提示行 1 + 工具栏 1 + 间距 2）
+_CHROME_ROWS = 4
+
+
+def _fit_menu_height(session: Any, rows: int | None = None) -> int:
+    """按**当前终端尺寸**算出补全菜单能用多少行，并写回 session。
+
+    为什么要每次重算（而不是构造时算一次）:
+      `reserve_space_for_menu` 只影响 prompt_toolkit 主布局给菜单的 `Dimension(min=...)`，
+      而终端可以在会话期间被 resize ⇒ 构造时算的值会立刻过期 ✗
+      ⇒ 每次 `prompt()` 前重算；resize 后再 prompt 一次即自动更新。
+
+    `rows` 显式给出时不查终端（测试用）。返回实际设置的菜单行数。
+    """
+    if rows is None:
+        try:
+            from prompt_toolkit.application import get_app
+
+            rows = int(getattr(get_app().output.get_size(), "rows", 0) or 0)
+        except Exception:  # noqa: BLE001 — 拿不到尺寸（非 TTY）⇒ 退回环境变量
+            rows = 0
+        if not rows:
+            import shutil as _sh
+
+            try:
+                rows = int(_sh.get_terminal_size().lines)
+            except (OSError, ValueError):
+                rows = 24
+
+    # 给菜单: 终端总行数 - 输入区/工具栏/边距; 上限取"半屏+4"避免大终端全屏铺满压掉上下文
+    avail = max(0, int(rows) - _CHROME_ROWS)
+    menu_rows = max(_MENU_MIN_ROWS, min(avail, max(_MENU_MIN_ROWS, int(rows) // 2 + 4)))
+    try:
+        session.reserve_space_for_menu = menu_rows
+    except Exception:  # noqa: BLE001 — 老版本只读属性 ⇒ 不改也能用（不炸）
+        pass
+    return menu_rows
 
 
 def _read_input(prompt: str, *, root: Path | str) -> str:
@@ -541,6 +589,10 @@ def _read_input(prompt: str, *, root: Path | str) -> str:
         global _SESSION
         if _SESSION is None:
             _SESSION = _make_session(root)
+        # ★ 2026-11-21（补全菜单被裁切）: 每次 prompt 前按当前终端高度重算菜单可用行数
+        #   ⇒ 大终端给足行数（62 个候选能铺开）；小终端自动收缩并内部滚动；
+        #     resize 后再 prompt 一次即生效；且始终给输入行+工具栏留出空间（不遮挡）✓
+        _fit_menu_height(_SESSION)
         return _SESSION.prompt(prompt)
     except Exception:  # noqa: BLE001 — 兜底: 不让输入层把会话搞崩 ✗
         return input(prompt)
@@ -566,7 +618,6 @@ def _project_candidates(root: Path | str) -> list[tuple[str, str, str]]:
     out: list[tuple[str, str, str]] = []
     try:
         from ai_factory_os.services.organization.projects import ProjectStore
-
         from apps.cli.commands import _project_notes
 
         _rows = ProjectStore(Path(root) / "org").list_projects() or []
@@ -647,8 +698,7 @@ def tool_block(cmd: str, seconds: float | None, output: str, *, max_lines: int =
     （Founder: "你自己看一下 Hermes 呈现的信息, 就比较清晰"）。
     """
     _c = str(cmd or "").strip()
-    if _c.startswith("factory "):
-        _c = _c[len("factory "):]
+    _c = _c.removeprefix("factory ")
     from apps.cli.theme import dim as _dim
 
     head = _dim(f"  ┊ 💻 $ factory {_c}" + (f"   {seconds:.1f}s" if seconds is not None else ""))
@@ -726,7 +776,8 @@ def run_shell(root: Path | str, *, banner: bool = True) -> int:
         print(render_welcome(ctx.root))
         # ★ 亮出"当前用什么模型"（Hermes 那样）—— 读真值, 读不到就留空
         try:
-            from apps.cli.domains.chat import _provider as _p, provider_info as _pi
+            from apps.cli.domains.chat import _provider as _p
+            from apps.cli.domains.chat import provider_info as _pi
 
             _info = _pi(_p()) if _p() is not None else {}
             _zh = {"model": "模型", "provider": "供应商"}
@@ -791,7 +842,8 @@ def run_shell(root: Path | str, *, banner: bool = True) -> int:
             continue
         # ★ 2026-09-21（Founder 选 A）: 有挂起的命令 ⇒ 先看这一句是不是"点头/摇头"
         if _pending_cmd:
-            from apps.cli.domains.chat import approval as _appr, to_argv as _toargv
+            from apps.cli.domains.chat import approval as _appr
+            from apps.cli.domains.chat import to_argv as _toargv
 
             # ★ 权限三档（照 Hermes）: 1/好=允许一次 · 2=本会话总是允许 · 3/不=拒绝
             if line.strip() == "2":
@@ -964,7 +1016,7 @@ def run_shell(root: Path | str, *, banner: bool = True) -> int:
                 print(f"  本次会话: {_sess['turns']} 轮 · tokens ↑{_sess['prompt_tokens']} / "
                       f"↓{_sess['completion_tokens']} · 估算成本 ${_sess['cost']:.6f}")
             elif low == "/model":
-                _pi = _chat0.provider_info(_chat0._provider()) if hasattr(_chat0, "provider_info") else {}
+                _pi = _chat0.provider_info(_chat0._provider(getattr(ctx, "root", None))) if hasattr(_chat0, "provider_info") else {}
                 print(f"  供应商 {_pi.get('provider') or '（未知）'} · 模型 {_pi.get('model') or '（未知）'}")
             elif low == "/tools":
                 print("  只读（会话里自动跑）:")
@@ -1199,6 +1251,14 @@ def run_shell(root: Path | str, *, banner: bool = True) -> int:
             except KeyboardInterrupt:                      # ★ 可打断: 断的是**这一轮**, 会话还在
                 print(_busy_clear(_tty) + "  （已中断这一轮; 会话还在 —— 接着说, 或输 /retry）")
                 continue
+            except Exception as _exc:                      # ★ 2026-11-21: 单轮失败**不退出 Shell**
+                # 原实现只接 KeyboardInterrupt ⇒ 任何对话内异常（如空消息持久化 ValueError）
+                # 都会冒泡到 run_shell 外 ⇒ 整个交互式 Shell 直接退出 ✗
+                # 这里如实报出异常（**不伪装成成功**），然后继续等下一句输入。
+                print(_busy_clear(_tty)
+                      + f"  （这一轮出错了: {type(_exc).__name__}: {str(_exc)[:200]}）")
+                print("  （会话还在 —— 可以再说一次, 或输 exit 离开）")
+                continue
             finally:
                 if _busy_txt:
                     print(_busy_clear(_tty), end="")
@@ -1280,14 +1340,16 @@ def run_shell(root: Path | str, *, banner: bool = True) -> int:
             if _rounds > 1:
                 _sb.append(f"查了 {_rounds - 1} 次")
             _head = "⚕ AI Factory OS"
-            from apps.cli.markdown import render_md as _md   # ★ 终端渲染 markdown（Founder: "cli 好像不支持markdown格式"）
+            from apps.cli.markdown import (
+                render_md as _md,  # ★ 终端渲染 markdown（Founder: "cli 好像不支持markdown格式"）
+            )
             if _streamed[0]:                     # 真流式已经逐行打过了 ✓
                 if _sline[0].strip():
                     _flush_line(_sline[0])
                 _body = ""
             else:
                 _body = _md(_ans or "（没答上来; 换句话再说一次?）", indent="")
-            from apps.cli.theme import paint as _pb    # ★ 正文色（照 Hermes 的 banner_text ✓）
+            from apps.cli.theme import paint as _pb  # ★ 正文色（照 Hermes 的 banner_text ✓）
 
             _body = "\n".join(_pb("body", _ln) if _ln.strip() else _ln for _ln in _body.splitlines())
             if _streamed[0]:

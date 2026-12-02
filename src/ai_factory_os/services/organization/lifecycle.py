@@ -22,11 +22,15 @@
 """
 
 from __future__ import annotations
-from ai_factory_os.plugins.agents.roles import RoleError  # ★ F821 修复 ✓
 
 from typing import Any
 
+from ai_factory_os.plugins.agents.roles import RoleError  # ★ F821 修复 ✓
+
 from . import events as org_events
+from .registry import EmployeeRegistry
+from .store import OrgStore
+from .templates import check_role_conflict, get_template
 from .types import (
     Authority,
     Company,
@@ -38,9 +42,6 @@ from .types import (
     new_id,
     utcnow,
 )
-from .registry import EmployeeRegistry
-from .store import OrgStore
-from .templates import check_role_conflict, get_template
 
 
 class OrgLifecycleError(Exception):

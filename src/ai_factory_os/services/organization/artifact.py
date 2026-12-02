@@ -45,13 +45,13 @@ ADR-0001 决策 1 扩展路径)。
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from pathlib import Path
 from typing import Any
 
 from . import events as org_events
 from .lifecycle import DuplicateError, NotFoundError
-from .types import new_id, utcnow
 from .projects import (
     ARTIFACT_TRANSITIONS,
     Artifact,
@@ -60,6 +60,7 @@ from .projects import (
     ProjectStore,
     _validate_exec_role,
 )
+from .types import new_id, utcnow
 
 
 class ArtifactError(Exception):
@@ -279,9 +280,10 @@ CONTRACTS: dict[str, dict[str, Any]] = {
     },
     # S9-004 (Existing Project Adoption): 基线验证产物 — 注册后自动执行
     # build (build_command 或语法检查) + test (test_command) + 分析引用。
-    # build: {status: passed|failed|unavailable, command, output_head};
-    # test: {status: passed|failed|unavailable, command, passed, failed,
-    # output_head}; analysis_ref 可空 (分析不可用时 "" — 失败安全)。
+    # build: {status: passed|failed|unavailable|not_required|missing_config|
+    # unrecognized, command, output_head}; test: {status: passed|failed|
+    # unavailable|not_configured|missing_config|unrecognized, command,
+    # passed, failed, output_head}; analysis_ref 可空 (分析不可用时 "" — 失败安全)。
     "baseline": {
         "required_fields": ("build", "test", "analysis_ref"),
         "validation_rules": {

@@ -33,9 +33,10 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from pydantic import Field, field_validator
 
@@ -71,7 +72,7 @@ def _norm_str(value: Any) -> str:
 
 def _now_iso() -> str:
     """统一 UTC 时间戳 (ISO 8601, 字符串排序 == 时间排序)。"""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _norm_dict(value: Any) -> dict[str, Any]:

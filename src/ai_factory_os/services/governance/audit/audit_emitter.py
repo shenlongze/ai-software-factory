@@ -26,7 +26,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from .audit_event import EVENT_TYPES, AuditEvent, redact
 from .audit_store import AuditStore
@@ -61,7 +61,7 @@ class AuditEmitter:
     emit_production: 生产链完成/失败便捷入口 (PROJECT_DELIVERED 语义)。
     """
 
-    def __init__(self, workspace: Any = None, store: Optional[AuditStore] = None) -> None:
+    def __init__(self, workspace: Any = None, store: AuditStore | None = None) -> None:
         """store 显式注入 (测试/隔离); 缺省 → workspace 装配 AuditStore。"""
         self._store = store if store is not None else AuditStore(workspace=workspace)
 
@@ -78,7 +78,7 @@ class AuditEmitter:
         actor_id: str = "",
         workspace: Any = None,
         **fields: Any,
-    ) -> Optional[AuditEvent]:
+    ) -> AuditEvent | None:
         """发射审计事件 → AuditStore.append (脱敏 + 封存 + 原子落盘)。
 
         event_type: 必须 ∈ AuditEvent.EVENT_TYPES (非法 → None, 失败安全);
@@ -139,7 +139,7 @@ class AuditEmitter:
         actor_type: str = "system",
         actor_id: str = "",
         **fields: Any,
-    ) -> Optional[AuditEvent]:
+    ) -> AuditEvent | None:
         """生产事件便捷入口 (G2/验收 B): PROJECT_DELIVERED 语义。
 
         status 缺省 "completed" (生产链完成); 调用方可传 status="failed"

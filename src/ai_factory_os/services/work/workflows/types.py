@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -28,7 +28,7 @@ class WorkflowStatus(str, Enum):
     FAILED = "FAILED"          # 失败 (终态)
 
     @classmethod
-    def parse(cls, value: str) -> "WorkflowStatus":
+    def parse(cls, value: str) -> WorkflowStatus:
         """宽容解析: 大小写不敏感; 枚举对象直接返回; 非法值抛 ValueError。"""
         if isinstance(value, WorkflowStatus):
             return value
@@ -48,7 +48,7 @@ class StepStatus(str, Enum):
     FAILED = "FAILED"          # 失败 (终态)
 
     @classmethod
-    def parse(cls, value: str) -> "StepStatus":
+    def parse(cls, value: str) -> StepStatus:
         if isinstance(value, StepStatus):
             return value
         try:
@@ -98,8 +98,8 @@ class Workflow(BaseModel):
     name: str
     description: str = ""
     steps: list[WorkflowStep]
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("id")
     @classmethod
@@ -159,8 +159,8 @@ class WorkflowRun(BaseModel):
     status: WorkflowStatus = WorkflowStatus.CREATED
     current_step: str | None = None
     error: str | None = None       # FAILED 时的错误描述
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @field_validator("run_id")
     @classmethod
@@ -175,7 +175,7 @@ class WorkflowRun(BaseModel):
         return WorkflowStatus.parse(str(v))
 
     @classmethod
-    def from_workflow(cls, *, run_id: str, workflow: Workflow, task_id: str) -> "WorkflowRun":
+    def from_workflow(cls, *, run_id: str, workflow: Workflow, task_id: str) -> WorkflowRun:
         """从定义创建实例: step_states 全 PENDING, 按 order 排列, current_step 指向第一步。"""
         ordered = workflow.ordered_steps()
         return cls(

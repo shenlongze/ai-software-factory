@@ -22,7 +22,8 @@ evidence 契约: 每条依据是来源描述字符串 (如 "benchmark: HumanEval
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
